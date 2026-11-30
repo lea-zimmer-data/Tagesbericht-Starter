@@ -284,6 +284,27 @@ describe('POST /api/einladungen/einloesen', () => {
     expect(users.map((u) => u.name)).toEqual(['Neue Person']);
   });
 
+  // Ohne diesen Fall würde allein der eindeutige E-Mail-Index das zweite
+  // Einlösen verhindern und eine fehlende Prüfung von eingeloest_am verdecken.
+  it('schlägt auch fehl, wenn die E-Mail inzwischen wieder frei ist', async () => {
+    const { email, token } = await neueEinladung(a);
+    expect((await einloesen(token)).statusCode).toBe(201);
+    await withOrg(appDb.db, a.orgId, (tx) =>
+      tx
+        .update(benutzer)
+        .set({ email: neueEmail() })
+        .where(eq(benutzer.email, email)),
+    );
+    jetzt = new Date(START.getTime() + TAG_MS);
+    const res = await einloesen(token);
+    expect([res.statusCode, res.body]).toEqual([
+      400,
+      JSON.stringify(UNGUELTIG),
+    ]);
+    expect(await benutzerMit(a.orgId, email)).toEqual([]);
+    expect((await zeileZu(a.orgId, token))?.eingeloestAm).toEqual(START);
+  });
+
   it('gelingt bei zwei gleichzeitigen Versuchen genau einmal', async () => {
     const { email, token } = await neueEinladung(a);
     const codes = (await Promise.all([einloesen(token), einloesen(token)])).map(
