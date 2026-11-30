@@ -90,6 +90,10 @@ const zeilen = <T extends z.ZodType>(zeile: T) =>
     .max(MAX_ZEILEN, `Höchstens ${MAX_ZEILEN} Zeilen`)
     .default([]);
 
+// Außerhalb liegen nur Tippfehler; PostgreSQL kennt z. B. kein Jahr 0.
+export const darstellbaresDatum = (v: string) =>
+  v >= '2000-01-01' && v <= '2100-12-31';
+
 const DATUM = 'Datum angeben';
 const TEMPERATUR = 'Temperatur zwischen -60 und 60 angeben';
 
@@ -99,7 +103,7 @@ export const berichtBody = z
       projektId: id('Projekt auswählen'),
       berichtsdatum: z.iso
         .date({ error: DATUM })
-        .refine((v) => v >= '2000-01-01' && v <= '2100-12-31', DATUM),
+        .refine(darstellbaresDatum, DATUM),
       wetterText: freitext('Wetter', 200),
       temperaturC: z
         .number({ error: TEMPERATUR })
