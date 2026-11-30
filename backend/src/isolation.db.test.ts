@@ -3,7 +3,7 @@
 // Organisation B benutzt. Das Sicherungsnetz am Ende verlangt für jede
 // registrierte Route einen Eintrag. Neue Route eintragen: siehe README.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc, eq, inArray, sql } from 'drizzle-orm';
 import type { InjectOptions, LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -62,6 +62,19 @@ interface Person {
   cookie: string;
 }
 
+interface ApIds {
+  auftraggeber: string;
+  projekt: string;
+  mitarbeiter: string;
+  geraet: string;
+  bericht: string;
+  stunde: string;
+  berichtGeraet: string;
+  material: string;
+  behinderung: string;
+  audit: string;
+}
+
 interface Org {
   orgId: string;
   name: string;
@@ -69,8 +82,8 @@ interface Org {
   mitarbeiter: Person;
   /** Offene Einladung dieser Organisation. */
   einladung: { id: string; email: string; token: string };
-  /** IDs aller Zeilen aus AP-C. */
-  berichtIds: string[];
+  /** IDs je einer Zeile in jeder Tabelle aus AP-C. */
+  ap: ApIds;
 }
 
 let a: Org;
@@ -134,12 +147,12 @@ async function anlegen(kurz: string): Promise<Org> {
     bauleitung,
     mitarbeiter,
     einladung: { id: row!.id, email, token },
-    berichtIds: await berichtAnlegen(orgId, bauleitung.id),
+    ap: await berichtAnlegen(orgId, bauleitung.id),
   };
 }
 
 /** Je eine Zeile in jeder Tabelle aus AP-C, angelegt als Bauleitung. */
-function berichtAnlegen(orgId: string, benutzerId: string) {
+function berichtAnlegen(orgId: string, benutzerId: string): Promise<ApIds> {
   return withOrg(
     appDb.db,
     orgId,
@@ -207,7 +220,18 @@ function berichtAnlegen(orgId: string, benutzerId: string) {
           benutzerId,
         })
         .returning();
-      return [ag, pr, mi, ge, be, st, bg, ma, bb, au].map((z) => z!.id);
+      return {
+        auftraggeber: ag!.id,
+        projekt: pr!.id,
+        mitarbeiter: mi!.id,
+        geraet: ge!.id,
+        bericht: be!.id,
+        stunde: st!.id,
+        berichtGeraet: bg!.id,
+        material: ma!.id,
+        behinderung: bb!.id,
+        audit: au!.id,
+      };
     },
     benutzerId,
   );
@@ -279,7 +303,7 @@ function erwarteKeineDatenVonB(res: Antwort) {
     b.einladung.email,
     b.einladung.token,
     hashToken(b.einladung.token),
-    ...b.berichtIds,
+    ...Object.values(b.ap),
   ]) {
     expect(text).not.toContain(wert);
   }
@@ -339,6 +363,80 @@ function sitzungFall(method: 'GET' | 'HEAD'): Isolationsfall {
   };
 }
 
+function auswahlFall(method: 'GET' | 'HEAD'): Isolationsfall {
+  const url = '/api/auswahl';
+  return {
+    async angriff() {
+      const antworten: Antwort[] = [];
+      for (const { cookie } of [a.bauleitung, a.mitarbeiter]) {
+        // Adressiert keinen Datensatz: Fremde IDs werden ignoriert.
+        const res = await anfrage(cookie, {
+          method,
+          url,
+          query: { orgId: b.orgId, projektId: b.ap.projekt },
+        });
+        expect(res.statusCode).toBe(200);
+        antworten.push(res);
+      }
+      for (const cookie of await gemischteCookies()) {
+        const res = await anfrage(cookie, { method, url });
+        expect(res.statusCode).toBe(401);
+        antworten.push(res);
+      }
+      return antworten;
+    },
+    async kontrolle() {
+      const res = await anfrage(b.bauleitung.cookie, { method, url });
+      expect(res.statusCode).toBe(200);
+      if (method === 'GET') expect(res.body).toContain(b.ap.projekt);
+    },
+  };
+}
+
+/** Wie ein unbekannter Bericht: 404 mit demselben Text. */
+async function erwarteNichtGefunden(
+  cookie: string,
+  anfrageFuer: (id: string) => InjectOptions,
+) {
+  const fremd = await anfrage(cookie, anfrageFuer(b.ap.bericht));
+  const unbekannt = await anfrage(cookie, anfrageFuer(await neueId()));
+  expect(fremd.statusCode).toBe(404);
+  expect([fremd.statusCode, fremd.body]).toEqual([
+    unbekannt.statusCode,
+    unbekannt.body,
+  ]);
+  return fremd;
+}
+
+async function neueId(): Promise<string> {
+  const [row] = await appDb.db.execute<{ id: string }>(
+    sql`select uuidv7() as id`,
+  );
+  return row!.id;
+}
+
+function berichtLesenFall(method: 'GET' | 'HEAD'): Isolationsfall {
+  const lesen = (id: string) => ({ method, url: `/api/berichte/${id}` });
+  return {
+    async angriff() {
+      const antworten: Antwort[] = [];
+      for (const { cookie } of [a.bauleitung, a.mitarbeiter]) {
+        antworten.push(await erwarteNichtGefunden(cookie, lesen));
+      }
+      for (const cookie of await gemischteCookies()) {
+        const res = await anfrage(cookie, lesen(b.ap.bericht));
+        expect(res.statusCode).toBe(401);
+        antworten.push(res);
+      }
+      return antworten;
+    },
+    async kontrolle() {
+      const res = await anfrage(b.bauleitung.cookie, lesen(b.ap.bericht));
+      expect(res.statusCode).toBe(200);
+    },
+  };
+}
+
 const neueEmail = `neu-${randomUUID()}@isolation.example`;
 
 // Jede Route, die Daten einer Organisation liest oder schreibt. Adressiert sie
@@ -346,6 +444,11 @@ const neueEmail = `neu-${randomUUID()}@isolation.example`;
 const isolationsfaelle: Record<string, Isolationsfall> = {
   'GET /api/sitzung': sitzungFall('GET'),
   'HEAD /api/sitzung': sitzungFall('HEAD'),
+
+  'GET /api/auswahl': auswahlFall('GET'),
+  'HEAD /api/auswahl': auswahlFall('HEAD'),
+  'GET /api/berichte/:id': berichtLesenFall('GET'),
+  'HEAD /api/berichte/:id': berichtLesenFall('HEAD'),
 
   'POST /api/einladungen': {
     async angriff() {
