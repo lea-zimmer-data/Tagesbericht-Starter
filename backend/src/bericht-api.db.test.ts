@@ -9,7 +9,11 @@ import { SESSION_COOKIE } from './auth.js';
 import { parseEnv, postgresUrl } from './config.js';
 import { createDb, withOrg, type Tx } from './db.js';
 import {
+  auditEintrag,
   benutzer,
+  berichtBehinderung,
+  berichtGeraet,
+  berichtMaterial,
   berichtStunde,
   geraet,
   mitarbeiter,
@@ -261,5 +265,461 @@ describe('Lesen', () => {
       const res = await app.inject({ method: 'GET', url });
       expect(res.statusCode).toBe(401);
     }
+  });
+});
+
+// --- Speichern ---
+
+type Body = Record<string, unknown> & {
+  stunden: Record<string, unknown>[];
+  geraete: Record<string, unknown>[];
+  material: Record<string, unknown>[];
+  behinderungen: Record<string, unknown>[];
+};
+
+/** Vollständige Eingabe mit je einer Zeile. */
+async function eingabe(o: Org, werte: Record<string, unknown> = {}) {
+  return {
+    projektId: o.projektId,
+    berichtsdatum: '2026-11-30',
+    wetterText: 'bewölkt',
+    temperaturC: 4.5,
+    bemerkung: 'alles ruhig',
+    vorkommnisse: null,
+    stunden: [
+      {
+        id: await neueId(),
+        mitarbeiterId: o.mitarbeiterId,
+        taetigkeit: 'Schalung',
+        stunden: 7.5,
+        zuschlagArt: null,
+      },
+    ],
+    geraete: [{ id: await neueId(), geraetId: o.geraetId, stunden: 2 }],
+    material: [
+      { id: await neueId(), bezeichnung: 'Beton', menge: 3.5, einheit: 'm3' },
+    ],
+    behinderungen: [
+      {
+        id: await neueId(),
+        art: 'wetter',
+        ausfallstunden: 1.5,
+        betroffenePersonen: 4,
+        beschreibung: 'Starkregen',
+      },
+    ],
+    ...werte,
+  } as Body;
+}
+
+function speichern(p: Person, id: string, payload: unknown) {
+  return anfrage(p, {
+    method: 'PUT',
+    url: `/api/berichte/${id}`,
+    payload: payload as object,
+  });
+}
+
+async function neuerBericht(p: Person = a.m1, o: Org = a) {
+  const id = await neueId();
+  const body = await eingabe(o);
+  const res = await speichern(p, id, body);
+  expect(res.statusCode).toBe(201);
+  return { id, body };
+}
+
+/** Alles zum Bericht, auch entfernte Zeilen, gelesen als Bauleitung. */
+function bestand(o: Org, id: string) {
+  return als(o.bauleitung, async (tx) => ({
+    kopf: await tx.select().from(tagesbericht).where(eq(tagesbericht.id, id)),
+    stunden: await tx
+      .select()
+      .from(berichtStunde)
+      .where(eq(berichtStunde.tagesberichtId, id)),
+    geraete: await tx
+      .select()
+      .from(berichtGeraet)
+      .where(eq(berichtGeraet.tagesberichtId, id)),
+    material: await tx
+      .select()
+      .from(berichtMaterial)
+      .where(eq(berichtMaterial.tagesberichtId, id)),
+    behinderungen: await tx
+      .select()
+      .from(berichtBehinderung)
+      .where(eq(berichtBehinderung.tagesberichtId, id)),
+    audit: await tx
+      .select()
+      .from(auditEintrag)
+      .where(eq(auditEintrag.entitaetId, id))
+      .orderBy(auditEintrag.zeitpunkt),
+  }));
+}
+
+function anzahlen(x: Awaited<ReturnType<typeof bestand>>) {
+  return Object.fromEntries(
+    Object.entries(x).map(([name, rows]) => [name, rows.length]),
+  );
+}
+
+const JE_EINE = {
+  kopf: 1,
+  stunden: 1,
+  geraete: 1,
+  material: 1,
+  behinderungen: 1,
+  audit: 1,
+};
+
+describe('Entwurf speichern', () => {
+  it('legt den Bericht mit allen Zeilen und der ID des Clients an', async () => {
+    const { id, body } = await neuerBericht();
+    const { json } = await lesen(a.m1, id);
+    const bericht = json();
+    expect(bericht).toMatchObject({ ...body, id, status: 'entwurf' });
+  });
+
+  it('doppeltes Senden ändert nichts', async () => {
+    const { id, body } = await neuerBericht();
+    const vorher = await bestand(a, id);
+    for (let i = 0; i < 2; i++) {
+      const res = await speichern(a.m1, id, body);
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject(body);
+    }
+    // Auch in anderer Schreibweise der IDs.
+    const gross = await speichern(a.m1, id.toUpperCase(), {
+      ...body,
+      projektId: a.projektId.toUpperCase(),
+    });
+    expect(gross.statusCode).toBe(200);
+    expect(await bestand(a, id)).toEqual(vorher);
+    expect(anzahlen(vorher)).toEqual(JE_EINE);
+  });
+
+  it('gleichzeitiges Senden ergibt einen Bericht ohne doppelte Zeilen', async () => {
+    for (let runde = 0; runde < 5; runde++) {
+      const id = await neueId();
+      const body = await eingabe(a);
+      const antworten = await Promise.all(
+        Array.from({ length: 4 }, () => speichern(a.m1, id, body)),
+      );
+      expect(antworten.map((r) => r.statusCode).sort()).toEqual([
+        200, 200, 200, 201,
+      ]);
+      expect(anzahlen(await bestand(a, id))).toEqual(JE_EINE);
+    }
+  });
+
+  it('gleichzeitige verschiedene Änderungen verklemmen sich nicht', async () => {
+    const { id, body } = await neuerBericht();
+    const antworten = await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        speichern(a.m1, id, {
+          ...body,
+          bemerkung: `Nr. ${i}`,
+          stunden: [{ ...body.stunden[0], stunden: i + 1 }],
+        }),
+      ),
+    );
+    expect(antworten.map((r) => r.statusCode)).toEqual(Array(6).fill(200));
+  });
+
+  it('ändert Kopf und Zeilen, fügt hinzu und entfernt nur ausdrücklich', async () => {
+    const { id, body } = await neuerBericht();
+    const neu = { ...body.stunden[0], id: await neueId(), stunden: 1 };
+    const res = await speichern(a.m1, id, {
+      ...body,
+      projektId: a.projekt2Id,
+      bemerkung: 'geändert',
+      stunden: [{ ...body.stunden[0], stunden: 8.25 }, neu],
+      geraete: [], // weggelassen, nicht entfernt
+      material: [],
+      behinderungen: [],
+      entfernt: [body.material[0]!.id, body.behinderungen[0]!.id],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      projektId: a.projekt2Id,
+      bemerkung: 'geändert',
+      stunden: [{ stunden: 8.25 }, { stunden: 1 }],
+      geraete: body.geraete,
+      material: [],
+      behinderungen: [],
+    });
+    // Markiert, nicht gelöscht.
+    const x = await bestand(a, id);
+    expect(x.material[0]!.entferntAm).toBeInstanceOf(Date);
+    expect(x.behinderungen[0]!.entferntAm).toBeInstanceOf(Date);
+    expect(x.geraete[0]!.entferntAm).toBeNull();
+  });
+
+  it('verspätetes Senden holt entfernte Zeilen nicht zurück', async () => {
+    const { id, body } = await neuerBericht();
+    await speichern(a.m1, id, {
+      ...body,
+      stunden: [],
+      entfernt: [body.stunden[0]!.id],
+    });
+    const spaet = await speichern(a.m1, id, body);
+    expect(spaet.statusCode).toBe(200);
+    expect(spaet.json().stunden).toEqual([]);
+    expect((await bestand(a, id)).stunden).toHaveLength(1);
+  });
+
+  it('andere Mitarbeiter und Organisationen bekommen 404, die Bauleitung 403', async () => {
+    const { id, body } = await neuerBericht();
+    const vorher = await bestand(a, id);
+    const fremd = { ...body, bemerkung: 'fremd' };
+    for (const [p, o] of [
+      [a.m2, a],
+      [b.m1, b],
+      [b.bauleitung, b],
+    ] as const) {
+      const res = await speichern(p, id, await eingabe(o));
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ fehler: 'Bericht nicht gefunden' });
+    }
+    const bauleitung = await speichern(a.bauleitung, id, fremd);
+    expect(bauleitung.statusCode).toBe(403);
+    expect(await bestand(a, id)).toEqual(vorher);
+  });
+
+  it('lehnt Zeilen-IDs anderer Berichte ab, statt sie still zu verwerfen', async () => {
+    const eigener = await neuerBericht();
+    const vonM2 = await neuerBericht(a.m2);
+    const vonB = await neuerBericht(b.m1, b);
+    for (const quelle of [eigener, vonM2, vonB]) {
+      for (const art of [
+        'stunden',
+        'geraete',
+        'material',
+        'behinderungen',
+      ] as const) {
+        const id = await neueId();
+        const body = await eingabe(a);
+        body[art] = [{ ...body[art][0], id: quelle.body[art][0]!.id }];
+        const res = await speichern(a.m1, id, body);
+        expect(res.statusCode).toBe(400);
+        expect(res.json().fehler).toMatch(/1: ID ist bereits vergeben$/);
+        // Alles zurückgerollt, auch das Audit.
+        expect(new Set(Object.values(anzahlen(await bestand(a, id))))).toEqual(
+          new Set([0]),
+        );
+      }
+    }
+  });
+
+  it('entfernt keine Zeilen anderer Berichte', async () => {
+    const vonM1 = await neuerBericht();
+    const vonM2 = await neuerBericht(a.m2);
+    const vonB = await neuerBericht(b.m1, b);
+    const entfernt = [vonM2, vonB].flatMap(({ body }) => [
+      body.stunden[0]!.id,
+      body.behinderungen[0]!.id,
+    ]);
+    const vorher = [await bestand(a, vonM2.id), await bestand(b, vonB.id)];
+    const res = await speichern(a.m1, vonM1.id, { ...vonM1.body, entfernt });
+    expect(res.statusCode).toBe(200);
+    expect([await bestand(a, vonM2.id), await bestand(b, vonB.id)]).toEqual(
+      vorher,
+    );
+  });
+
+  it('meldet Eingabefehler auf Deutsch und speichert nichts', async () => {
+    const id = await neueId();
+    const body = await eingabe(a);
+    body.stunden = [{ ...body.stunden[0], stunden: 25, taetigkeit: '' }];
+    const res = await speichern(a.m1, id, body);
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({
+      fehler: 'Stundenzeile 1: Tätigkeit angeben',
+      felder: [
+        {
+          pfad: 'stunden.0.taetigkeit',
+          meldung: 'Stundenzeile 1: Tätigkeit angeben',
+        },
+        {
+          pfad: 'stunden.0.stunden',
+          meldung:
+            'Stundenzeile 1: Stunden müssen größer als 0 und höchstens 24 sein',
+        },
+      ],
+    });
+    expect((await lesen(a.m1, id)).statusCode).toBe(404);
+  });
+
+  it('verlangt UUIDv7 und einen Body', async () => {
+    const body = await eingabe(a);
+    for (const id of [randomUUID(), 'keine-uuid']) {
+      const res = await speichern(a.m1, id, body);
+      expect(res.statusCode).toBe(400);
+      expect(res.json().fehler).toBe('ID ist keine gültige UUIDv7');
+    }
+    const ohne = await anfrage(a.m1, {
+      method: 'PUT',
+      url: `/api/berichte/${await neueId()}`,
+    });
+    expect(ohne.statusCode).toBe(400);
+  });
+
+  it('ignoriert orgId, erfasstVon und status im Body', async () => {
+    const id = await neueId();
+    const res = await speichern(a.m1, id, {
+      ...(await eingabe(a)),
+      orgId: b.orgId,
+      erfasstVon: a.m2.id,
+      status: 'freigegeben',
+    });
+    expect(res.statusCode).toBe(201);
+    const [kopf] = (await bestand(a, id)).kopf;
+    expect(kopf).toMatchObject({
+      orgId: a.orgId,
+      erfasstVon: a.m1.id,
+      status: 'entwurf',
+    });
+  });
+});
+
+describe('Archivierte Projekte, deaktivierte Mitarbeiter und Geräte', () => {
+  async function eigeneStammdaten() {
+    const s = await als(a.bauleitung, async (tx) => ({
+      projektId: await neuesProjekt(tx, a.orgId),
+      mitarbeiterId: await neuerMitarbeiter(tx, a.orgId),
+      geraetId: await neuesGeraet(tx, a.orgId),
+    }));
+    return {
+      o: { ...a, ...s },
+      abschalten: () =>
+        als(a.bauleitung, async (tx) => {
+          await archivieren(tx, s.projektId);
+          await deaktivieren(tx, 'mitarbeiter', s.mitarbeiterId);
+          await deaktivieren(tx, 'geraet', s.geraetId);
+        }),
+    };
+  }
+
+  const MELDUNGEN = [
+    ['projektId', 'Projekt ist nicht wählbar'],
+    ['mitarbeiterId', 'Stundenzeile 1: Mitarbeiter ist nicht wählbar'],
+    ['geraetId', 'Gerätezeile 1: Gerät ist nicht wählbar'],
+  ] as const;
+
+  it.each(MELDUNGEN)(
+    'neue Verwendung wird abgelehnt: %s',
+    async (feld, meldung) => {
+      const { o, abschalten } = await eigeneStammdaten();
+      await abschalten();
+      const id = await neueId();
+      // Abgeschaltet, erfunden und fremd ergeben dieselbe Antwort.
+      const antworten = [];
+      for (const wert of [o[feld], await neueId(), b[feld]]) {
+        const res = await speichern(
+          a.m1,
+          id,
+          await eingabe({ ...a, [feld]: wert }),
+        );
+        expect(res.statusCode).toBe(400);
+        expect(res.json().fehler).toBe(meldung);
+        antworten.push(res.body);
+      }
+      expect(new Set(antworten).size).toBe(1);
+      expect((await lesen(a.m1, id)).statusCode).toBe(404);
+    },
+  );
+
+  it.each(MELDUNGEN)(
+    'nachträglich in einen Entwurf: %s',
+    async (feld, meldung) => {
+      const { o, abschalten } = await eigeneStammdaten();
+      await abschalten();
+      const { id, body } = await neuerBericht();
+      const neu = await eingabe({ ...a, [feld]: o[feld] });
+      // Gleiche Zeilen-IDs: Der Verweis einer bestehenden Zeile ändert sich.
+      neu.stunden[0]!.id = body.stunden[0]!.id;
+      neu.geraete[0]!.id = body.geraete[0]!.id;
+      const vorher = await bestand(a, id);
+      const res = await speichern(a.m1, id, {
+        ...neu,
+        material: [],
+        behinderungen: [],
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().fehler).toBe(meldung);
+      expect(await bestand(a, id)).toEqual(vorher);
+    },
+  );
+
+  it('älterer Entwurf: unveränderte Verweise bleiben speicherbar', async () => {
+    const { o, abschalten } = await eigeneStammdaten();
+    const { id, body } = await neuerBericht(a.m1, o);
+    await abschalten();
+    const res = await speichern(a.m1, id, {
+      ...body,
+      bemerkung: 'später ergänzt',
+      stunden: [{ ...body.stunden[0], stunden: 6 }],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      bemerkung: 'später ergänzt',
+      projekt: { waehlbar: false },
+      stunden: [{ stunden: 6, waehlbar: false }],
+      geraete: [{ waehlbar: false }],
+    });
+    // Eine weitere Zeile mit derselben Person ist eine neue Verwendung.
+    const weitere = await speichern(a.m1, id, {
+      ...body,
+      stunden: [...body.stunden, { ...body.stunden[0], id: await neueId() }],
+    });
+    expect(weitere.statusCode).toBe(400);
+    expect(weitere.json().fehler).toBe(
+      'Stundenzeile 2: Mitarbeiter ist nicht wählbar',
+    );
+  });
+});
+
+describe('Audit (NF-10)', () => {
+  it('schreibt je Änderung genau einen Eintrag mit Vorher und Nachher', async () => {
+    const { id, body } = await neuerBericht();
+    await speichern(a.m1, id, {
+      ...body,
+      bemerkung: 'neu',
+      stunden: [{ ...body.stunden[0], stunden: 8 }],
+      material: [],
+      entfernt: [body.material[0]!.id],
+    });
+    const { audit } = await bestand(a, id);
+    expect(audit.map((e) => [e.aktion, e.benutzerId, e.entitaet])).toEqual([
+      ['angelegt', a.m1.id, 'tagesbericht'],
+      ['geaendert', a.m1.id, 'tagesbericht'],
+    ]);
+    expect(audit[0]!.nutzdatenJson).toMatchObject({
+      kopf: { projektId: a.projektId, bemerkung: 'alles ruhig' },
+      zeilen: { behinderungen: { hinzugefuegt: [body.behinderungen[0]] } },
+    });
+    expect(audit[1]!.nutzdatenJson).toEqual({
+      kopf: {
+        vorher: { bemerkung: 'alles ruhig' },
+        nachher: { bemerkung: 'neu' },
+      },
+      zeilen: {
+        stunden: {
+          hinzugefuegt: [],
+          geaendert: [
+            {
+              id: body.stunden[0]!.id,
+              vorher: { stunden: 7.5 },
+              nachher: { stunden: 8 },
+            },
+          ],
+          entfernt: [],
+        },
+        material: {
+          hinzugefuegt: [],
+          geaendert: [],
+          entfernt: [body.material[0]!.id],
+        },
+      },
+    });
   });
 });

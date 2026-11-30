@@ -3,23 +3,14 @@
 // also in einer Transaktion je Anfrage unter RLS.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { Feldfehler } from './bericht-eingabe.js';
-import { ladeAuswahl, ladeBericht } from './bericht-lesen.js';
-
-/** Bricht die Transaktion ab (Rollback) und wird zur Antwort. */
-export class BerichtFehler extends Error {
-  constructor(
-    readonly code: 400 | 403 | 404 | 409,
-    meldung: string,
-    readonly felder?: Feldfehler[],
-  ) {
-    super(meldung);
-  }
-}
-
-// Gleicher Text für unbekannt, fremder Mitarbeiter und fremde Organisation.
-export const nichtGefunden = () =>
-  new BerichtFehler(404, 'Bericht nicht gefunden');
+import { berichtBody, eingabeFehler, neueId } from './bericht-eingabe.js';
+import {
+  ausDatenbank,
+  BerichtFehler,
+  nichtGefunden,
+} from './bericht-fehler.js';
+import { ladeAuswahl, ladeBericht, ladeKopf } from './bericht-lesen.js';
+import { pruefeAenderbar, speichereEntwurf } from './bericht-schreiben.js';
 
 type MitId = { Params: { id: string } };
 
@@ -31,10 +22,12 @@ function pfadId(id: string): string {
 
 export async function berichtRoutes(app: FastifyInstance) {
   app.setErrorHandler((error, _request, reply) => {
-    if (error instanceof BerichtFehler) {
+    const bekannt =
+      error instanceof BerichtFehler ? error : ausDatenbank(error);
+    if (bekannt) {
       return reply
-        .code(error.code)
-        .send({ fehler: error.message, felder: error.felder });
+        .code(bekannt.code)
+        .send({ fehler: bekannt.message, felder: bekannt.felder });
     }
     throw error;
   });
@@ -49,5 +42,35 @@ export async function berichtRoutes(app: FastifyInstance) {
       if (!bericht) throw nichtGefunden();
       return bericht;
     });
+  });
+
+  // Anlegen und Ändern in einer Route: Geht die Antwort verloren, sendet der
+  // Client dieselbe ID noch einmal, ohne zu wissen, ob es sie schon gibt.
+  app.put<MitId>('/berichte/:id', async (request, reply) => {
+    const id = neueId.safeParse(request.params.id);
+    if (!id.success) {
+      throw new BerichtFehler(400, id.error.issues[0]!.message);
+    }
+    const body = berichtBody.safeParse(request.body);
+    const { benutzerId, orgId, run } = request.mandant!;
+    const { angelegt, bericht } = await run(async (tx) => {
+      const kopf = await ladeKopf(tx, id.data);
+      // Vor der Eingabeprüfung: Ein freigegebener Bericht liefert immer 409.
+      if (kopf) pruefeAenderbar(kopf, { benutzerId, orgId });
+      if (!body.success) {
+        const felder = eingabeFehler(body.error);
+        throw new BerichtFehler(400, felder[0]!.meldung, felder);
+      }
+      const { angelegt } = await speichereEntwurf(
+        tx,
+        id.data,
+        body.data,
+        kopf,
+        { benutzerId, orgId },
+      );
+      const bericht = await ladeBericht(tx, id.data, benutzerId);
+      return { angelegt, bericht };
+    });
+    return reply.code(angelegt ? 201 : 200).send(bericht);
   });
 }
