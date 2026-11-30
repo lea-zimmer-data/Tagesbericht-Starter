@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { control, rolleLabels, type Rolle } from './common';
+import { EinladenForm, EinloesenForm, tokenFromHash } from './Einladung';
 
 export type State = 'laedt' | 'erreichbar' | 'nicht-erreichbar' | 'fehler';
 
@@ -20,13 +22,6 @@ export async function loadHealthState(
     return 'fehler';
   }
 }
-
-export type Rolle = 'bauleitung' | 'mitarbeiter';
-
-export const rolleLabels: Record<Rolle, string> = {
-  bauleitung: 'Bauleitung',
-  mitarbeiter: 'Mitarbeiter',
-};
 
 export interface Profil {
   name: string;
@@ -72,9 +67,6 @@ export async function login(
 export async function logout(fetchFn: typeof fetch = fetch): Promise<void> {
   await fetchFn('/api/abmeldung', { method: 'POST' });
 }
-
-// NF-4: Bedienelemente mindestens 48 px hoch.
-const control = { minHeight: 48, fontSize: '1rem' };
 
 export function Angemeldet({
   profil,
@@ -159,10 +151,51 @@ export function LoginForm({ onLogin }: { onLogin: (profil: Profil) => void }) {
   );
 }
 
+/** Inhalt nach geprüfter Sitzung; token stammt aus dem Einladungslink. */
+export function Inhalt({
+  profil,
+  token,
+  onLogin,
+  onLogout,
+  onEingeloest,
+}: {
+  profil: Profil | null;
+  token: string | null;
+  onLogin: (profil: Profil) => void;
+  onLogout: () => void;
+  onEingeloest: () => void;
+}) {
+  if (profil) {
+    return (
+      <>
+        {token && <p role="alert">Zum Einlösen zuerst abmelden</p>}
+        <Angemeldet profil={profil} onLogout={onLogout} />
+        {!token && profil.rolle === 'bauleitung' && <EinladenForm />}
+      </>
+    );
+  }
+  if (token) {
+    // key: Ein anderer Link beginnt mit einem leeren Formular.
+    return (
+      <EinloesenForm key={token} token={token} onEingeloest={onEingeloest} />
+    );
+  }
+  return <LoginForm onLogin={onLogin} />;
+}
+
 export function App() {
   const [state, setState] = useState<State>('laedt');
   // undefined = Sitzung wird geprüft, null = nicht angemeldet.
   const [profil, setProfil] = useState<Profil | null | undefined>(undefined);
+  const [token, setToken] = useState<string | null>(null);
+  const [eingeloest, setEingeloest] = useState(false);
+
+  useEffect(() => {
+    const lesen = () => setToken(tokenFromHash(window.location.hash));
+    lesen();
+    window.addEventListener('hashchange', lesen);
+    return () => window.removeEventListener('hashchange', lesen);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -182,16 +215,37 @@ export function App() {
     setProfil(null);
   }
 
+  function nachEinloesen() {
+    // Den verbrauchten Token aus Adresse und Verlauf entfernen.
+    window.history.replaceState(null, '', window.location.pathname);
+    setToken(null);
+    setEingeloest(true);
+  }
+
+  function angemeldet(next: Profil) {
+    setEingeloest(false);
+    setProfil(next);
+  }
+
   return (
     <main>
       <h1>Tagesbericht-Starter</h1>
       <p role="status">{labels[state]}</p>
       {profil === undefined ? (
         <p>Prüfe Anmeldung …</p>
-      ) : profil ? (
-        <Angemeldet profil={profil} onLogout={abmelden} />
       ) : (
-        <LoginForm onLogin={setProfil} />
+        <>
+          {eingeloest && !token && (
+            <p role="status">Konto angelegt. Bitte anmelden.</p>
+          )}
+          <Inhalt
+            profil={profil}
+            token={token}
+            onLogin={angemeldet}
+            onLogout={abmelden}
+            onEingeloest={nachEinloesen}
+          />
+        </>
       )}
     </main>
   );

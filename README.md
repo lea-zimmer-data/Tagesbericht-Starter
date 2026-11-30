@@ -4,7 +4,7 @@ Machbarkeitsnachweis für einen mandantenfähigen digitalen Tagesbericht auf Bau
 
 Stack: TypeScript, React (Vite), Fastify, Drizzle, PostgreSQL 16 mit pgvector, Vitest.
 
-Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01). Das Backend bietet `GET /health` mit Datenbankprüfung sowie Anmeldung, Abmeldung und Sitzung unter `/api`. Die Migrationen legen `organisation`, `benutzer` und `einladung` an, alle per Row-Level-Security nach Organisation getrennt. `npm run seed` legt zwei Demo-Organisationen an. Die Startseite zeigt den Status von `/health`, eine Anmeldeseite und danach Name, Rolle und Organisation.
+Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02). Das Backend bietet `GET /health` mit Datenbankprüfung sowie Anmeldung, Abmeldung, Sitzung und Einladungen unter `/api`. Die Migrationen legen `organisation`, `benutzer` und `einladung` an, alle per Row-Level-Security nach Organisation getrennt. `npm run seed` legt zwei Demo-Organisationen an. Die Startseite zeigt den Status von `/health`, eine Anmeldeseite und danach Name, Rolle und Organisation; die Bauleitung kann dort Nutzer einladen.
 
 ## Voraussetzungen
 
@@ -52,12 +52,12 @@ Ohne Codespaces (Devcontainer lokal, aber ohne automatisches Setup): einmal `bas
 
 ## Datenbankrollen und Mandantentrennung
 
-| Rolle                    | Zweck                                        | Rechte                                                                                                                                                                            |
-| ------------------------ | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Admin (`POSTGRES_USER`)  | Superuser des Containers                     | nur `npm run db:rollen`                                                                                                                                                           |
-| `tagesbericht_migration` | Eigentümerin von Datenbank und Tabellen      | Migrationen, legt in `npm run seed` die Organisationen an; unterliegt bei `benutzer` und `einladung` wegen `FORCE ROW LEVEL SECURITY` ebenfalls den Policies                      |
-| `tagesbericht_app`       | einzige Rolle der Anwendung (`DATABASE_URL`) | kein Superuser, kein BYPASSRLS; `SELECT`, `INSERT`, `UPDATE` auf `benutzer` und `einladung`, kein `DELETE`; nur `SELECT` auf `organisation`; `EXECUTE` auf `anmeldung_benutzer()` |
-| `tagesbericht_anmeldung` | Eigentümerin der Anmeldefunktion, ohne Login | `SELECT` auf die Spalten `id`, `org_id`, `email`, `passwort_hash`, `aktiv` von `benutzer`, eigene Policy nur für diese Rolle                                                      |
+| Rolle                    | Zweck                                              | Rechte                                                                                                                                                                                                                                                                                     |
+| ------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Admin (`POSTGRES_USER`)  | Superuser des Containers                           | nur `npm run db:rollen`                                                                                                                                                                                                                                                                    |
+| `tagesbericht_migration` | Eigentümerin von Datenbank und Tabellen            | Migrationen, legt in `npm run seed` die Organisationen an; unterliegt bei `benutzer` und `einladung` wegen `FORCE ROW LEVEL SECURITY` ebenfalls den Policies                                                                                                                               |
+| `tagesbericht_app`       | einzige Rolle der Anwendung (`DATABASE_URL`)       | kein Superuser, kein BYPASSRLS; `SELECT`, `INSERT`, `UPDATE` auf `benutzer`; `SELECT`, `INSERT` (nur Bauleitung) und `UPDATE` nur von `eingeloest_am` auf `einladung`; kein `DELETE`; nur `SELECT` auf `organisation`; `EXECUTE` auf `anmeldung_benutzer()` und `einladung_organisation()` |
+| `tagesbericht_anmeldung` | Eigentümerin der beiden Suchfunktionen, ohne Login | `SELECT` auf die Spalten `id`, `org_id`, `email`, `passwort_hash`, `aktiv` von `benutzer` sowie `org_id`, `token_hash` von `einladung`, eigene Policies nur für diese Rolle                                                                                                                |
 
 - Die Policies prüfen `org_id` gegen `current_setting('app.current_org')`. Ohne Kontext liefert jede Abfrage keine Zeilen.
 - Den Kontext setzt `withOrg(db, orgId, work)` aus `backend/src/db.ts` per `set_config(..., true)` nur für eine Transaktion, damit keine Verbindung aus dem Pool ihn weiterträgt.
@@ -73,7 +73,18 @@ Ohne Codespaces (Devcontainer lokal, aber ohne automatisches Setup): einmal `bas
 - Sitzung: verschlüsseltes Cookie `sitzung` (`@fastify/secure-session`) mit `benutzerId` und `orgId`; `HttpOnly`, `SameSite=Strict`, Pfad `/api`, 8 Stunden; `Secure` außer bei `NODE_ENV=development` (`npm run dev`).
 - Jede geschützte Route bekommt nur `request.mandant.run(...)`. Das ist `withOrg()` mit der `orgId` der Sitzung, ein Zugriff ohne Mandantenkontext ist nicht vorgesehen. Bei jeder Anfrage wird geprüft, ob der Benutzer noch aktiv ist.
 - Grenze: Die Sitzung liegt nur im Cookie. Abmelden löscht das Cookie im Browser, eine vorher kopierte Kopie bleibt aber bis zum Ablauf (höchstens 8 Stunden) gültig. Sofort ungültig wird sie nur, wenn der Benutzer deaktiviert wird.
-- Nicht gebaut: Begrenzung von Login-Versuchen, Passwort ändern, Einladungen (F-02).
+- Nicht gebaut: Begrenzung von Login-Versuchen, Passwort ändern.
+
+## Einladungen und Rollen
+
+- `POST /api/einladungen` (`{ email, rolle }`): nur Bauleitung, sonst 403. Die Antwort enthält den Token genau einmal; in der Datenbank steht nur sein SHA-256-Hash. Gültig 7 Tage, einmal einlösbar.
+- `POST /api/einladungen/einloesen` (`{ token, name, passwort }`, Name Pflicht mit höchstens 200 Zeichen, Passwort mindestens 12 Zeichen): ohne Sitzung. Legt den Benutzer mit E-Mail, Rolle und Organisation der Einladung an. Danach normal anmelden.
+- Kein E-Mail-Versand: Die Bauleitung kopiert den Link `/#einladung=<token>` und gibt ihn selbst weiter. Das Fragment geht nicht an den Server und steht in keinem Log.
+- Unbekannter, abgelaufener oder eingelöster Token, Sitzung einer anderen Organisation und bereits vergebene E-Mail liefern dieselbe Antwort (400, „Einladung ist nicht gültig“).
+- Die Rolle wird bei jeder Anfrage frisch aus der Datenbank gelesen. Zusätzlich erzwingt die Policy `einladung_nur_bauleitung` (Migration 0006) die Regel über `app.current_benutzer` (R-3.1). Für `benutzer` gibt es noch keine Rollen-Policy, dort trennt die Datenbank nur nach Organisation.
+- Beim Einlösen ist die Organisation noch unbekannt. `einladung_organisation(token_hash)` liefert deshalb nur die `org_id` zu einem exakten Hash, alles Weitere läuft über `withOrg()`.
+- Grenze: Wer einlädt, kennt auch den Link. Eine Bauleitung könnte ihn selbst einlösen und aus dem Scheitern eines frischen Tokens schließen, dass es die E-Mail schon gibt, oder ein Konto unter einer fremden E-Mail anlegen. Ohne E-Mail-Versand und mit global eindeutiger E-Mail lässt sich das nicht verhindern.
+- Nicht gebaut: Einladungen auflisten oder widerrufen, Begrenzung von Einlöseversuchen.
 
 ## Qualitätssicherung
 
