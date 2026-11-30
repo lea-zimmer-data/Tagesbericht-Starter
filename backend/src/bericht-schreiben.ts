@@ -402,7 +402,9 @@ export async function speichereEntwurf(
         orgId: kontext.orgId,
         erfasstVon: kontext.benutzerId,
       })
-      .onConflictDoNothing({ target: tagesbericht.id })
+      // Ohne Ziel: Neben dem Primärschlüssel ist (org_id, id) eindeutig. Bei
+      // gleichzeitigem Senden meldet sich mal der eine, mal der andere Index.
+      .onConflictDoNothing()
       .returning({ id: tagesbericht.id });
     // Ohne Treffer gibt es die ID schon: gerade gleichzeitig gesendet (dann
     // weiter wie beim Ändern) oder für diesen Benutzer unsichtbar (404 aus

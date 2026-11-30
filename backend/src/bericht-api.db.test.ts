@@ -402,18 +402,19 @@ describe('Entwurf speichern', () => {
   });
 
   it('gleichzeitiges Senden ergibt einen Bericht ohne doppelte Zeilen', async () => {
-    for (let runde = 0; runde < 5; runde++) {
+    for (let runde = 0; runde < 30; runde++) {
       const id = await neueId();
       const body = await eingabe(a);
       const antworten = await Promise.all(
-        Array.from({ length: 4 }, () => speichern(a.m1, id, body)),
+        Array.from({ length: 8 }, () => speichern(a.m1, id, body)),
       );
       expect(antworten.map((r) => r.statusCode).sort()).toEqual([
-        200, 200, 200, 201,
+        ...Array(7).fill(200),
+        201,
       ]);
       expect(anzahlen(await bestand(a, id))).toEqual(JE_EINE);
     }
-  });
+  }, 30_000);
 
   it('gleichzeitige verschiedene Änderungen verklemmen sich nicht', async () => {
     const { id, body } = await neuerBericht();
