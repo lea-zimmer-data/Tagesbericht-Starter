@@ -10,10 +10,26 @@ import { z } from 'zod';
 import { buildApp } from './app.js';
 import { SESSION_COOKIE } from './auth.js';
 import { parseEnv, postgresUrl } from './config.js';
-import { createDb, withOrg } from './db.js';
+import { createDb, withOrg, type Tx } from './db.js';
 import { hashToken } from './einladung.js';
 import { hashPassword } from './password.js';
-import { benutzer, einladung, organisation, type Rolle } from './schema.js';
+import {
+  auditEintrag,
+  auftraggeber,
+  benutzer,
+  berichtBehinderung,
+  berichtGeraet,
+  berichtMaterial,
+  berichtStunde,
+  einladung,
+  geraet,
+  mitarbeiter,
+  organisation,
+  projekt,
+  tagesbericht,
+  type Rolle,
+} from './schema.js';
+import { berichteLoeschen, berichtTabellen } from './test-bericht.js';
 import { cookieMit } from './test-cookie.js';
 
 const env = parseEnv(
@@ -53,6 +69,8 @@ interface Org {
   mitarbeiter: Person;
   /** Offene Einladung dieser Organisation. */
   einladung: { id: string; email: string; token: string };
+  /** IDs aller Zeilen aus AP-C. */
+  berichtIds: string[];
 }
 
 let a: Org;
@@ -116,7 +134,83 @@ async function anlegen(kurz: string): Promise<Org> {
     bauleitung,
     mitarbeiter,
     einladung: { id: row!.id, email, token },
+    berichtIds: await berichtAnlegen(orgId, bauleitung.id),
   };
+}
+
+/** Je eine Zeile in jeder Tabelle aus AP-C, angelegt als Bauleitung. */
+function berichtAnlegen(orgId: string, benutzerId: string) {
+  return withOrg(
+    appDb.db,
+    orgId,
+    async (tx) => {
+      const [ag] = await tx
+        .insert(auftraggeber)
+        .values({ orgId, name: 'Auftraggeber' })
+        .returning();
+      const [pr] = await tx
+        .insert(projekt)
+        .values({ orgId, nummer: '1', name: 'Bau', auftraggeberId: ag!.id })
+        .returning();
+      const [mi] = await tx
+        .insert(mitarbeiter)
+        .values({ orgId, personalnummer: '1', name: 'Person' })
+        .returning();
+      const [ge] = await tx
+        .insert(geraet)
+        .values({ orgId, kennung: '1', bezeichnung: 'Bagger' })
+        .returning();
+      const [be] = await tx
+        .insert(tagesbericht)
+        .values({
+          orgId,
+          projektId: pr!.id,
+          berichtsdatum: '2026-11-30',
+          erfasstVon: benutzerId,
+        })
+        .returning();
+      const zeile = { orgId, tagesberichtId: be!.id };
+      const [st] = await tx
+        .insert(berichtStunde)
+        .values({
+          ...zeile,
+          mitarbeiterId: mi!.id,
+          taetigkeit: 'Schalung',
+          stunden: '8',
+        })
+        .returning();
+      const [bg] = await tx
+        .insert(berichtGeraet)
+        .values({ ...zeile, geraetId: ge!.id, stunden: '2' })
+        .returning();
+      const [ma] = await tx
+        .insert(berichtMaterial)
+        .values({ ...zeile, bezeichnung: 'Beton', menge: '1', einheit: 'm3' })
+        .returning();
+      const [bb] = await tx
+        .insert(berichtBehinderung)
+        .values({
+          ...zeile,
+          art: 'wetter',
+          ausfallstunden: '1',
+          betroffenePersonen: 1,
+          beschreibung: 'Starkregen',
+        })
+        .returning();
+      const [au] = await tx
+        .insert(auditEintrag)
+        .values({
+          orgId,
+          entitaet: 'tagesbericht',
+          entitaetId: be!.id,
+          aktion: 'anlegen',
+          benutzerId,
+        })
+        .returning();
+      return [ag, pr, mi, ge, be, st, bg, ma, bb, au].map((z) => z!.id);
+    },
+    benutzerId,
+  );
 }
 
 async function einladungMit(orgId: string, email: string) {
@@ -126,24 +220,47 @@ async function einladungMit(orgId: string, email: string) {
   return row;
 }
 
-/** Alle Zeilen einer Organisation, gelesen von der Migrationsrolle. */
-function bestand(orgId: string) {
-  return withOrg(owner.db, orgId, async (tx) => ({
-    organisation: await tx
+/**
+ * Alle Zeilen einer Organisation, gelesen von der Migrationsrolle. Berichte sind
+ * wegen FORCE nur im Kontext der Bauleitung vollständig sichtbar.
+ */
+function bestand({ orgId, bauleitung }: Org) {
+  return withOrg(
+    owner.db,
+    orgId,
+    async (tx) => ({
+      organisation: await tx
+        .select()
+        .from(organisation)
+        .where(eq(organisation.id, orgId)),
+      benutzer: await tx
+        .select()
+        .from(benutzer)
+        .where(eq(benutzer.orgId, orgId))
+        .orderBy(asc(benutzer.id)),
+      einladung: await tx
+        .select()
+        .from(einladung)
+        .where(eq(einladung.orgId, orgId))
+        .orderBy(asc(einladung.id)),
+      ...(await berichtBestand(tx, orgId)),
+    }),
+    bauleitung.id,
+  );
+}
+
+async function berichtBestand(tx: Tx, orgId: string) {
+  const inhalt: Record<string, unknown[]> = {};
+  for (const [name, tabelle] of Object.entries(berichtTabellen)) {
+    inhalt[name] = await tx
       .select()
-      .from(organisation)
-      .where(eq(organisation.id, orgId)),
-    benutzer: await tx
-      .select()
-      .from(benutzer)
-      .where(eq(benutzer.orgId, orgId))
-      .orderBy(asc(benutzer.id)),
-    einladung: await tx
-      .select()
-      .from(einladung)
-      .where(eq(einladung.orgId, orgId))
-      .orderBy(asc(einladung.id)),
-  }));
+      .from(tabelle)
+      .where(eq(tabelle.orgId, orgId))
+      .orderBy(asc(tabelle.id));
+    // Schützt davor, dass der Vergleich leer besteht.
+    expect(inhalt[name], name).not.toHaveLength(0);
+  }
+  return inhalt;
 }
 
 /** Kein Wert von B in Inhalt oder Headern. */
@@ -162,6 +279,7 @@ function erwarteKeineDatenVonB(res: Antwort) {
     b.einladung.email,
     b.einladung.token,
     hashToken(b.einladung.token),
+    ...b.berichtIds,
   ]) {
     expect(text).not.toContain(wert);
   }
@@ -317,6 +435,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app.close();
+  for (const org of [a, b].filter(Boolean)) {
+    await berichteLoeschen(owner.db, org.orgId, org.bauleitung.id);
+  }
   for (const orgId of orgIds) {
     await withOrg(owner.db, orgId, async (tx) => {
       await tx.delete(einladung).where(eq(einladung.orgId, orgId));
@@ -331,11 +452,11 @@ afterAll(async () => {
 
 describe('Isolation je Route (R-4.3): Sitzung A gegen Daten von B', () => {
   it.each(Object.entries(isolationsfaelle))('%s', async (_, fall) => {
-    const vorher = await bestand(b.orgId);
+    const vorher = await bestand(b);
     const antworten = await fall.angriff();
     expect(antworten.length).toBeGreaterThan(0);
     for (const res of antworten) erwarteKeineDatenVonB(res);
-    expect(await bestand(b.orgId)).toEqual(vorher);
+    expect(await bestand(b)).toEqual(vorher);
     await fall.kontrolle();
   });
 });
