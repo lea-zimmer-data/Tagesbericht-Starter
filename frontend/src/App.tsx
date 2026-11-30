@@ -1,4 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
+import { BerichtBereich } from './Bericht';
 import { control, rolleLabels, type Rolle } from './common';
 import { EinladenForm, EinloesenForm, tokenFromHash } from './Einladung';
 
@@ -158,18 +165,21 @@ export function Inhalt({
   onLogin,
   onLogout,
   onEingeloest,
+  onUngespeichert = () => {},
 }: {
   profil: Profil | null;
   token: string | null;
   onLogin: (profil: Profil) => void;
   onLogout: () => void;
   onEingeloest: () => void;
+  onUngespeichert?: (ungespeichert: boolean) => void;
 }) {
   if (profil) {
     return (
       <>
         {token && <p role="alert">Zum Einlösen zuerst abmelden</p>}
         <Angemeldet profil={profil} onLogout={onLogout} />
+        <BerichtBereich onUngespeichert={onUngespeichert} />
         {!token && profil.rolle === 'bauleitung' && <EinladenForm />}
       </>
     );
@@ -189,6 +199,10 @@ export function App() {
   const [profil, setProfil] = useState<Profil | null | undefined>(undefined);
   const [token, setToken] = useState<string | null>(null);
   const [eingeloest, setEingeloest] = useState(false);
+  const ungespeichert = useRef(false);
+  const merkeUngespeichert = useCallback((wert: boolean) => {
+    ungespeichert.current = wert;
+  }, []);
 
   useEffect(() => {
     const lesen = () => setToken(tokenFromHash(window.location.hash));
@@ -211,6 +225,13 @@ export function App() {
   }, []);
 
   async function abmelden() {
+    if (
+      ungespeichert.current &&
+      !window.confirm('Nicht gespeicherte Eingaben verwerfen?')
+    ) {
+      return;
+    }
+    ungespeichert.current = false;
     await logout().catch(() => {});
     setProfil(null);
   }
@@ -244,6 +265,7 @@ export function App() {
             onLogin={angemeldet}
             onLogout={abmelden}
             onEingeloest={nachEinloesen}
+            onUngespeichert={merkeUngespeichert}
           />
         </>
       )}
