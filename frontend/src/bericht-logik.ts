@@ -364,6 +364,15 @@ async function aufruf<T>(
         'Sitzung abgelaufen. Bitte in einem neuen Tab anmelden und hier erneut senden',
     };
   }
+  // Ohne Backend antwortet der Proxy selbst, ohne Text für den Nutzer.
+  if (res.status >= 502 && res.status <= 504) {
+    return {
+      ok: false,
+      status: res.status,
+      fehler:
+        'Server nicht erreichbar. Die Eingaben sind noch da, bitte später erneut senden',
+    };
+  }
   const body = (await res.json().catch(() => ({}))) as {
     fehler?: string;
     felder?: { meldung: string }[];
@@ -374,7 +383,8 @@ async function aufruf<T>(
     status: res.status,
     fehler: felder.length
       ? [...new Set(felder)].join('\n')
-      : (body.fehler ?? 'Das hat nicht geklappt. Bitte erneut versuchen'),
+      : (body.fehler ??
+        'Fehler im Server. Die Eingaben sind noch da, bitte erneut versuchen'),
   };
 }
 

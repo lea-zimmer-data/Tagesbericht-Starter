@@ -70,9 +70,12 @@ describe('Kopf', () => {
     for (const temperaturC of [61, -61, 'warm', 3.25]) {
       expect(meldungen(kopf({ temperaturC }))).toHaveLength(1);
     }
-    expect(meldungen(kopf({ bemerkung: 'a\0b' }))).toEqual([
-      'Bemerkung: ungültiges Zeichen',
-    ]);
+    for (const bemerkung of ['a\0b', 'a\ud800b']) {
+      expect(meldungen(kopf({ bemerkung }))).toEqual([
+        'Bemerkung: ungültiges Zeichen',
+      ]);
+    }
+    expect(meldungen(kopf({ bemerkung: 'Emoji 😀' }))).toEqual([]);
     expect(meldungen(kopf({ bemerkung: 'x'.repeat(5001) }))).toHaveLength(1);
   });
 

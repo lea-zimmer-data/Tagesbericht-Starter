@@ -14,22 +14,22 @@ export const neueId = z
   .uuid({ version: 'v7', error: 'ID ist keine gültige UUIDv7' })
   .transform((v) => v.toLowerCase());
 
-// PostgreSQL lehnt NUL in text ab.
-const ohneNul = (v: string) => !v.includes('\0');
+// PostgreSQL lehnt NUL in text ab und halbe Ersatzzeichen (\p{Cs}) in jsonb.
+const darstellbar = (v: string) => !/[\0\p{Cs}]/u.test(v);
 const text = (meldung: string, max: number) =>
   z
     .string({ error: meldung })
     .trim()
     .min(1, meldung)
     .max(max, `Höchstens ${max} Zeichen`)
-    .refine(ohneNul, 'Ungültiges Zeichen');
+    .refine(darstellbar, 'Ungültiges Zeichen');
 
 const freitext = (name: string, max: number) =>
   z
     .string({ error: `${name} ist kein Text` })
     .trim()
     .max(max, `${name}: höchstens ${max} Zeichen`)
-    .refine(ohneNul, `${name}: ungültiges Zeichen`)
+    .refine(darstellbar, `${name}: ungültiges Zeichen`)
     .nullish()
     .transform((v) => v || null);
 

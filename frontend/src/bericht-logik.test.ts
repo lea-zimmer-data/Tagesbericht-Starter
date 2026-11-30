@@ -177,7 +177,8 @@ describe('Aufrufe', () => {
   it.each([
     ['Netz', new Error('netz'), /Eingaben sind noch da/],
     ['Sitzung', [401, {}], /Sitzung abgelaufen/],
-    ['ohne Text', [500, {}], /erneut versuchen/],
+    ['Backend aus', [502, {}], /Server nicht erreichbar.*noch da/],
+    ['ohne Text', [500, {}], /Fehler im Server.*noch da/],
     ['Meldung', [404, { fehler: 'Bericht nicht gefunden' }], /nicht gefunden/],
   ] as [string, [number, unknown] | Error, RegExp][])(
     'Fehler (%s) kommen als Ergebnis, das Formular bleibt unverändert',
