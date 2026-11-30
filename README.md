@@ -158,6 +158,10 @@ Grenzen:
 - Grenze: Wer einlädt, kennt auch den Link. Eine Bauleitung könnte ihn selbst einlösen und aus dem Scheitern eines frischen Tokens schließen, dass es die E-Mail schon gibt, oder ein Konto unter einer fremden E-Mail anlegen. Ohne E-Mail-Versand und mit global eindeutiger E-Mail lässt sich das nicht verhindern.
 - Nicht gebaut: Einladungen auflisten oder widerrufen, Begrenzung von Einlöseversuchen.
 
+## Fehlerantworten
+
+Unerwartete Fehler beantwortet jede Route mit 500 und „Fehler im Server“, ohne Einzelheiten. Ins Protokoll gehen bei Datenbankfehlern SQL-Text und Fehlercode, aber keine Parameter und Zeileninhalte (Passwort-Hashes, Berichtsinhalte).
+
 ## Qualitätssicherung
 
 - `npm run lint` (ESLint und Prettier), `npm test` (Vitest). Die Datenbanktests (`backend/src/*.db.test.ts`) brauchen eine migrierte Datenbank und laufen gegen die echte PostgreSQL.
