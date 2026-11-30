@@ -1,5 +1,4 @@
-// Schreiben am Tagesbericht: Entwurf speichern (anlegen oder ändern). Alles läuft
-// in der Transaktion des Aufrufers, samt audit_eintrag (NF-10); jeder Fehler
+// Schreiben am Tagesbericht: Entwurf speichern und freigeben. Alles läuft in der Transaktion des Aufrufers, samt audit_eintrag (NF-10); jeder Fehler
 // rollt alles zurück.
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import {
@@ -435,4 +434,40 @@ export async function speichereEntwurf(
     await schreibeAudit(tx, kontext, id, 'geaendert', { kopf: diff, zeilen });
   }
   return { angelegt };
+}
+
+// --- Freigeben ---
+
+/** Nur durch den Erfasser; danach ist der Bericht eingefroren (R-5.1). */
+export async function gibFrei(tx: Tx, id: string, kontext: Kontext) {
+  const kopf = await sperreEntwurf(tx, id, kontext);
+  await pruefeWaehlbar(tx, await alleVerweise(tx, kopf));
+  await tx
+    .update(tagesbericht)
+    .set({ status: 'freigegeben' })
+    .where(eq(tagesbericht.id, id));
+  await schreibeAudit(tx, kontext, id, 'freigegeben', {
+    vorher: { status: kopf.status },
+    nachher: { status: 'freigegeben' },
+  });
+}
+
+/** Verweise aller nicht entfernten Zeilen, nummeriert wie in der Anzeige. */
+async function alleVerweise(tx: Tx, kopf: Kopf): Promise<Verweise> {
+  const verweise: Verweise = {
+    projekt: [{ id: kopf.projektId, fehler: projektFehler }],
+    mitarbeiter: [],
+    geraet: [],
+  };
+  const alt = await ladeAlteZeilen(tx, kopf.id);
+  for (const art of zeilenArten) {
+    [...alt[art].values()]
+      .filter((zeile) => !zeile.entferntAm)
+      .sort((x, y) => (x.id < y.id ? -1 : 1))
+      .forEach((zeile, index) => {
+        const v = verweisVon(art, index, zeile);
+        if (v) verweise[v.liste].push(v.verweis);
+      });
+  }
+  return verweise;
 }

@@ -320,6 +320,10 @@ function speichern(p: Person, id: string, payload: unknown) {
   });
 }
 
+function freigeben(p: Person, id: string) {
+  return anfrage(p, { method: 'POST', url: `/api/berichte/${id}/freigabe` });
+}
+
 async function neuerBericht(p: Person = a.m1, o: Org = a) {
   const id = await neueId();
   const body = await eingabe(o);
@@ -675,6 +679,210 @@ describe('Archivierte Projekte, deaktivierte Mitarbeiter und Geräte', () => {
     expect(weitere.json().fehler).toBe(
       'Stundenzeile 2: Mitarbeiter ist nicht wählbar',
     );
+  });
+
+  it.each(MELDUNGEN)(
+    'älterer Entwurf: Freigabe abgelehnt wegen %s',
+    async (feld, meldung) => {
+      const { o, abschalten } = await eigeneStammdaten();
+      const alt = { ...a, [feld]: o[feld] };
+      const { id, body } = await neuerBericht(a.m1, alt);
+      await abschalten();
+      const vorher = await bestand(a, id);
+      const res = await freigeben(a.m1, id);
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ fehler: meldung });
+      expect(await bestand(a, id)).toEqual(vorher);
+
+      // Ausweg: Verweis ersetzen, dann gelingt die Freigabe.
+      const ersetzt = await speichern(a.m1, id, {
+        ...body,
+        projektId: a.projektId,
+        stunden: [{ ...body.stunden[0], mitarbeiterId: a.mitarbeiterId }],
+        geraete: [{ ...body.geraete[0], geraetId: a.geraetId }],
+      });
+      expect(ersetzt.statusCode).toBe(200);
+      expect((await freigeben(a.m1, id)).statusCode).toBe(200);
+    },
+  );
+
+  it('entfernte Zeilen hindern die Freigabe nicht', async () => {
+    const { o, abschalten } = await eigeneStammdaten();
+    const { id, body } = await neuerBericht(a.m1, {
+      ...o,
+      projektId: a.projektId,
+    });
+    await abschalten();
+    await speichern(a.m1, id, {
+      ...body,
+      stunden: [],
+      geraete: [],
+      entfernt: [body.stunden[0]!.id, body.geraete[0]!.id],
+    });
+    expect((await freigeben(a.m1, id)).statusCode).toBe(200);
+  });
+});
+
+describe('Freigeben', () => {
+  it('durch den Erfasser; die Antwort zeigt den freigegebenen Bericht', async () => {
+    const { id } = await neuerBericht();
+    const res = await freigeben(a.m1, id);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ id, status: 'freigegeben' });
+    expect(res.json().freigegebenAm).toEqual(expect.any(String));
+    const { audit } = await bestand(a, id);
+    expect(audit.map((e) => e.aktion)).toEqual(['angelegt', 'freigegeben']);
+  });
+
+  it('die Bauleitung gibt eigene Berichte frei, fremde nicht (403)', async () => {
+    const eigener = await neuerBericht(a.bauleitung);
+    expect((await freigeben(a.bauleitung, eigener.id)).statusCode).toBe(200);
+    const fremder = await neuerBericht();
+    const vorher = await bestand(a, fremder.id);
+    expect((await freigeben(a.bauleitung, fremder.id)).statusCode).toBe(403);
+    expect(await bestand(a, fremder.id)).toEqual(vorher);
+  });
+
+  it('404 für andere Mitarbeiter, andere Organisationen und unbekannte IDs', async () => {
+    const { id } = await neuerBericht();
+    const vorher = await bestand(a, id);
+    for (const [p, ziel] of [
+      [a.m2, id],
+      [b.m1, id],
+      [b.bauleitung, id],
+      [a.m1, await neueId()],
+      [a.m1, 'keine-uuid'],
+    ] as const) {
+      const res = await freigeben(p, ziel);
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ fehler: 'Bericht nicht gefunden' });
+    }
+    expect(await bestand(a, id)).toEqual(vorher);
+  });
+
+  it('nach der Freigabe liefert jeder Änderungsversuch 409', async () => {
+    for (const p of [a.m1, a.bauleitung]) {
+      const { id, body } = await neuerBericht(p);
+      expect((await freigeben(p, id)).statusCode).toBe(200);
+      const vorher = await bestand(a, id);
+      const versuche: [string, unknown][] = [
+        ['unverändert', body],
+        ['Kopf', { ...body, bemerkung: 'nachträglich' }],
+        ['anderes Projekt', { ...body, projektId: a.projekt2Id }],
+        ['ungültiger Body', { stunden: 'x' }],
+        ['leerer Body', {}],
+      ];
+      for (const art of [
+        'stunden',
+        'geraete',
+        'material',
+        'behinderungen',
+      ] as const) {
+        const zeile = body[art][0]!;
+        versuche.push([
+          `${art}: neue Zeile`,
+          { ...body, [art]: [zeile, { ...zeile, id: await neueId() }] },
+        ]);
+        versuche.push([
+          `${art}: entfernen`,
+          { ...body, [art]: [], entfernt: [zeile.id] },
+        ]);
+      }
+      versuche.push([
+        'Zeile ändern',
+        { ...body, stunden: [{ ...body.stunden[0], stunden: 1 }] },
+      ]);
+      // Auch die Bauleitung, die den Bericht eines anderen sieht.
+      for (const wer of [p, a.bauleitung]) {
+        for (const [name, payload] of versuche) {
+          const res = await speichern(wer, id, payload);
+          expect(res.statusCode, name).toBe(409);
+          expect(res.json().fehler).toMatch(/freigegeben/);
+        }
+        expect((await freigeben(wer, id)).statusCode).toBe(409);
+      }
+      expect(await bestand(a, id)).toEqual(vorher);
+      // Wer ihn nicht sieht, erfährt auch jetzt nichts.
+      for (const [fremd, o] of [
+        [a.m2, a],
+        [b.m1, b],
+      ] as const) {
+        const res = await speichern(fremd, id, await eingabe(o));
+        expect(res.statusCode).toBe(404);
+        expect((await freigeben(fremd, id)).statusCode).toBe(404);
+      }
+    }
+  });
+
+  it.each(['Speichern', 'Freigeben'])(
+    '%s wartet auf eine laufende Freigabe und liefert dann 409',
+    async (was) => {
+      const { id, body } = await neuerBericht();
+      let antwort: ReturnType<typeof freigeben> | undefined;
+      let fertig = false;
+      await als(a.m1, async (tx) => {
+        await tx
+          .update(tagesbericht)
+          .set({ status: 'freigegeben' })
+          .where(eq(tagesbericht.id, id));
+        antwort =
+          was === 'Speichern'
+            ? speichern(a.m1, id, {
+                ...body,
+                stunden: [
+                  ...body.stunden,
+                  { ...body.stunden[0], id: await neueId() },
+                ],
+              })
+            : freigeben(a.m1, id);
+        void antwort.then(() => {
+          fertig = true;
+        });
+        await new Promise((r) => setTimeout(r, 300));
+        expect(fertig).toBe(false);
+      });
+      expect((await antwort!).statusCode).toBe(409);
+      const x = await bestand(a, id);
+      expect(x.stunden).toHaveLength(1);
+      expect(x.audit.map((e) => e.aktion)).toEqual(['angelegt']);
+    },
+  );
+
+  it('gleichzeitiges Ändern und Freigeben umgeht die Regel nicht', async () => {
+    for (let runde = 0; runde < 10; runde++) {
+      const { id, body } = await neuerBericht();
+      const [frei, ...aenderungen] = await Promise.all([
+        freigeben(a.m1, id),
+        ...Array.from({ length: 4 }, async (_, i) =>
+          speichern(a.m1, id, {
+            ...body,
+            bemerkung: `Runde ${runde}.${i}`,
+            behinderungen: [
+              ...body.behinderungen,
+              { ...body.behinderungen[0], id: await neueId() },
+            ],
+          }),
+        ),
+      ]);
+      expect(frei.statusCode).toBe(200);
+      for (const r of aenderungen) expect([200, 409]).toContain(r.statusCode);
+      const erfolgreich = aenderungen.filter((r) => r.statusCode === 200);
+
+      const x = await bestand(a, id);
+      expect(x.kopf[0]!.status).toBe('freigegeben');
+      // Jede gemeldete Änderung ist drin, keine abgelehnte. Die Freigabe ist der
+      // letzte Schritt, und ihre Antwort zeigt schon den Endstand.
+      expect(x.behinderungen).toHaveLength(1 + erfolgreich.length);
+      expect(x.audit).toHaveLength(2 + erfolgreich.length);
+      expect(frei.json().behinderungen).toHaveLength(1 + erfolgreich.length);
+    }
+  });
+
+  it('doppeltes gleichzeitiges Freigeben: einmal 200, einmal 409', async () => {
+    const { id } = await neuerBericht();
+    const codes = await Promise.all([freigeben(a.m1, id), freigeben(a.m1, id)]);
+    expect(codes.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect((await bestand(a, id)).audit).toHaveLength(2);
   });
 });
 

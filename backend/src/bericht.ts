@@ -10,7 +10,11 @@ import {
   nichtGefunden,
 } from './bericht-fehler.js';
 import { ladeAuswahl, ladeBericht, ladeKopf } from './bericht-lesen.js';
-import { pruefeAenderbar, speichereEntwurf } from './bericht-schreiben.js';
+import {
+  gibFrei,
+  pruefeAenderbar,
+  speichereEntwurf,
+} from './bericht-schreiben.js';
 
 type MitId = { Params: { id: string } };
 
@@ -72,5 +76,19 @@ export async function berichtRoutes(app: FastifyInstance) {
       return { angelegt, bericht };
     });
     return reply.code(angelegt ? 201 : 200).send(bericht);
+  });
+
+  app.post<MitId>('/berichte/:id/freigabe', (request) => {
+    const id = pfadId(request.params.id);
+    const { benutzerId, orgId, run } = request.mandant!;
+    return run(async (tx) => {
+      const kopf = await ladeKopf(tx, id);
+      if (!kopf) throw nichtGefunden();
+      // Vor der Sperre: Fremde Berichte darf die Bauleitung nicht sperren (RLS),
+      // sie soll trotzdem 409 oder 403 bekommen.
+      pruefeAenderbar(kopf, { benutzerId, orgId });
+      await gibFrei(tx, id, { benutzerId, orgId });
+      return ladeBericht(tx, id, benutzerId);
+    });
   });
 }

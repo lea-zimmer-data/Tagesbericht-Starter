@@ -584,6 +584,41 @@ const isolationsfaelle: Record<string, Isolationsfall> = {
     },
   },
 
+  // Nach PUT: Die Kontrolle gibt den Bericht von B frei.
+  'POST /api/berichte/:id/freigabe': {
+    async angriff() {
+      const freigeben = (id: string): InjectOptions => ({
+        method: 'POST',
+        url: `/api/berichte/${id}/freigabe`,
+        payload: { id: b.ap.bericht, orgId: b.orgId },
+      });
+      const antworten: Antwort[] = [];
+      for (const { cookie } of [a.bauleitung, a.mitarbeiter]) {
+        antworten.push(await erwarteNichtGefunden(cookie, freigeben));
+      }
+      for (const cookie of await gemischteCookies()) {
+        const res = await anfrage(cookie, freigeben(b.ap.bericht));
+        expect(res.statusCode).toBe(401);
+        antworten.push(res);
+      }
+      // Fremde ID im Body: Es zählt nur der Pfad, der eigene Bericht.
+      const eigener = await anfrage(
+        a.bauleitung.cookie,
+        freigeben(a.ap.bericht),
+      );
+      expect(eigener.statusCode).toBe(200);
+      antworten.push(eigener);
+      return antworten;
+    },
+    async kontrolle() {
+      const res = await anfrage(b.bauleitung.cookie, {
+        method: 'POST',
+        url: `/api/berichte/${b.ap.bericht}/freigabe`,
+      });
+      expect(res.statusCode).toBe(200);
+    },
+  },
+
   'POST /api/einladungen': {
     async angriff() {
       const einladen = (cookie: string) =>
