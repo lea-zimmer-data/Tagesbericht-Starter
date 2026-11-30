@@ -8,6 +8,7 @@ import secureSession from '@fastify/secure-session';
 import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { berichtRoutes } from './bericht.js';
 import { withOrg, type Db, type Tx } from './db.js';
 import { einladenRoute, einloesenRoute } from './einladung.js';
 import { hashPassword, verifyPassword } from './password.js';
@@ -156,6 +157,8 @@ export async function apiRoutes(app: FastifyInstance, deps: ApiDeps) {
     });
 
     einladenRoute(geschuetzt, deps);
+    // Eigener Bereich: Die Fehlerbehandlung gilt nur für diese Routen.
+    await geschuetzt.register(berichtRoutes);
   });
 }
 
