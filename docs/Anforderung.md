@@ -1,6 +1,6 @@
 # Bau-Structura — Anforderung Machbarkeitsnachweis „Digitaler Tagesbericht"
 
-Version 1.1 · Stand: 17.11.2026 · Bauvorgabe für den Machbarkeitsnachweis Grundlage ist Version 1.0 vom 02.08.2026. Diese Fassung ist für das öffentliche Repo bereinigt: ohne Kosten-, Rechts- und Vertriebsplanung. Änderung vom 17.11.2026: KI-Anbieter Mistral statt Azure OpenAI.
+Version 1.2 · Stand: 30.11.2026 · Bauvorgabe für den Machbarkeitsnachweis Grundlage ist Version 1.0 vom 02.08.2026. Diese Fassung ist für das öffentliche Repo bereinigt: ohne Kosten-, Rechts- und Vertriebsplanung. Änderung vom 17.11.2026: KI-Anbieter Mistral statt Azure OpenAI. Änderung vom 30.11.2026 (Version 1.2): Behinderungsnachweis F-16 mit Tabelle bericht_behinderung ergänzt; F-04: Pflege in der Oberfläche zurückgestellt.
 
 ## 0. Zweck und Abweichungen gegenüber v1.0
 
@@ -89,6 +89,10 @@ bericht_stunde      id, org_id, tagesbericht_id, mitarbeiter_id, taetigkeit,
                     stunden, zuschlag_art
 bericht_geraet      id, org_id, tagesbericht_id, geraet_id, stunden
 bericht_material    id, org_id, tagesbericht_id, bezeichnung, menge, einheit
+bericht_behinderung id, org_id, tagesbericht_id, art, ausfallstunden,
+                    betroffene_personen, beschreibung
+                    art ist genau eines von: wetter, leitungsfund, lieferung,
+                    genehmigung, sonstiges
 bericht_embedding   id, org_id, tagesbericht_id, textabschnitt, embedding (vector)
                     Hinweis: Die Vektorlänge von embedding muss zum Embedding-Modell
                     passen; vor der Migration in der Mistral-Dokumentation prüfen.
@@ -96,6 +100,8 @@ audit_eintrag       id, org_id, entitaet, entitaet_id, aktion, benutzer_id,
                     zeitpunkt, nutzdaten_json
 einladung           id, org_id, email, rolle, token_hash, gueltig_bis, eingeloest_am
 ```
+
+vorkommnisse bleibt Freitext für alles, was keine Behinderung ist.
 
 Zurückgestellt (Fotos und Unterschrift): bericht_foto, unterschrift.
 
@@ -131,7 +137,7 @@ Nummer, Name, Auftraggeber, Adresse, Zeitraum. Archivieren statt löschen. Abnah
 
 ### F-04 · Stammdaten Mitarbeiter und Geräte — M
 
-Listen mit Anlegen und Deaktivieren. Abnahme: Deaktivierte Mitarbeiter bleiben in bestehenden Berichten sichtbar, sind aber nicht mehr auswählbar.
+Listen mit Anlegen und Deaktivieren. Die Pflege in der Oberfläche ist zurückgestellt, Stammdaten kommen aus dem Seed. Abnahme: Deaktivierte Mitarbeiter bleiben in bestehenden Berichten sichtbar, sind aber nicht mehr auswählbar.
 
 ### F-05 · Tagesbericht erfassen — M
 
@@ -170,6 +176,10 @@ Frage in natürlicher Sprache, zum Beispiel „Welche Behinderungen gab es im Ok
 - Ein Evaluationsset mit 20 Fragen findet in mindestens 17 Fällen den richtigen Bericht.
 - Nach der Hash-Kette (AP-E) kennzeichnet die Antwort, ob ein Beleg geprüft ist.
 - Die KI-Anbindung liegt hinter einer eigenen Schnittstelle; ein Anbieterwechsel ändert nur deren Implementierung.
+
+### F-16 · Behinderungsnachweis — M
+
+Behinderungen werden je Bericht mit Art, Ausfallstunden (Dauer der Unterbrechung), Anzahl betroffener Personen und Beschreibung erfasst; null bis mehrere Zeilen. Eine Auswertung listet sie je Baustelle und Zeitraum mit Datum, Art, Ausfallstunden, Personen, Personenstunden (Dauer × Personen), Beschreibung und Link zum Bericht, mit Summen je Art. Nur freigegebene Berichte zählen. Die Summen rechnet die Datenbank, nie das Sprachmodell. Abnahme: Die Summen stimmen mit einem nachgerechneten Testbestand überein; jede Zeile führt zum Originalbericht; keine Daten fremder Organisationen.
 
 ## 8. Nicht-funktionale Anforderungen
 

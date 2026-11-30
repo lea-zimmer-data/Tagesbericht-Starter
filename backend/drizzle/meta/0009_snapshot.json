@@ -1,0 +1,1509 @@
+{
+  "id": "dcd4a1b3-a934-48b7-84aa-62cdc4459ea5",
+  "prevId": "b2c9b6a3-b041-4e48-9de4-cd2869aa171e",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.audit_eintrag": {
+      "name": "audit_eintrag",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entitaet": {
+          "name": "entitaet",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entitaet_id": {
+          "name": "entitaet_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "aktion": {
+          "name": "aktion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "benutzer_id": {
+          "name": "benutzer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "zeitpunkt": {
+          "name": "zeitpunkt",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "nutzdaten_json": {
+          "name": "nutzdaten_json",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "audit_eintrag_org_id_organisation_id_fk": {
+          "name": "audit_eintrag_org_id_organisation_id_fk",
+          "tableFrom": "audit_eintrag",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organisation",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "audit_eintrag_benutzer_fk": {
+          "name": "audit_eintrag_benutzer_fk",
+          "tableFrom": "audit_eintrag",
+          "columnsFrom": [
+            "org_id",
+            "benutzer_id"
+          ],
+          "tableTo": "benutzer",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "audit_eintrag_id_uuidv7": {
+          "name": "audit_eintrag_id_uuidv7",
+          "value": "substring(\"audit_eintrag\".\"id\"::text from 15 for 1) = '7'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.auftraggeber": {
+      "name": "auftraggeber",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "anschrift": {
+          "name": "anschrift",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kontakt_name": {
+          "name": "kontakt_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kontakt_email": {
+          "name": "kontakt_email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "auftraggeber_org_id_organisation_id_fk": {
+          "name": "auftraggeber_org_id_organisation_id_fk",
+          "tableFrom": "auftraggeber",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organisation",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "auftraggeber_org_id_id_unique": {
+          "name": "auftraggeber_org_id_id_unique",
+          "columns": [
+            "org_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "auftraggeber_id_uuidv7": {
+          "name": "auftraggeber_id_uuidv7",
+          "value": "substring(\"auftraggeber\".\"id\"::text from 15 for 1) = '7'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.benutzer": {
+      "name": "benutzer",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rolle": {
+          "name": "rolle",
+          "type": "rolle",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "aktiv": {
+          "name": "aktiv",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "letzter_login": {
+          "name": "letzter_login",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "passwort_hash": {
+          "name": "passwort_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "benutzer_email_unique": {
+          "name": "benutzer_email_unique",
+          "columns": [
+            {
+              "expression": "lower(\"email\")",
+              "isExpression": true,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "benutzer_org_id_organisation_id_fk": {
+          "name": "benutzer_org_id_organisation_id_fk",
+          "tableFrom": "benutzer",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organisation",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "benutzer_org_id_id_unique": {
+          "name": "benutzer_org_id_id_unique",
+          "columns": [
+            "org_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.bericht_behinderung": {
+      "name": "bericht_behinderung",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tagesbericht_id": {
+          "name": "tagesbericht_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entfernt_am": {
+          "name": "entfernt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "art": {
+          "name": "art",
+          "type": "behinderung_art",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ausfallstunden": {
+          "name": "ausfallstunden",
+          "type": "numeric(4, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "betroffene_personen": {
+          "name": "betroffene_personen",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "beschreibung": {
+          "name": "beschreibung",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "bericht_behinderung_org_id_organisation_id_fk": {
+          "name": "bericht_behinderung_org_id_organisation_id_fk",
+          "tableFrom": "bericht_behinderung",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organisation",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "bericht_behinderung_tagesbericht_fk": {
+          "name": "bericht_behinderung_tagesbericht_fk",
+          "tableFrom": "bericht_behinderung",
+          "columnsFrom": [
+            "org_id",
+            "tagesbericht_id"
+          ],
+          "tableTo": "tagesbericht",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "bericht_behinderung_id_uuidv7": {
+          "name": "bericht_behinderung_id_uuidv7",
+          "value": "substring(\"bericht_behinderung\".\"id\"::text from 15 for 1) = '7'"
+        },
+        "bericht_behinderung_ausfallstunden": {
+          "name": "bericht_behinderung_ausfallstunden",
+          "value": "\"bericht_behinderung\".\"ausfallstunden\" > 0 and \"bericht_behinderung\".\"ausfallstunden\" <= 24"
+        },
+        "bericht_behinderung_personen": {
+          "name": "bericht_behinderung_personen",
+          "value": "\"bericht_behinderung\".\"betroffene_personen\" >= 1"
+        },
+        "bericht_behinderung_beschreibung": {
+          "name": "bericht_behinderung_beschreibung",
+          "value": "\"bericht_behinderung\".\"beschreibung\" ~ '\\S'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.bericht_geraet": {
+      "name": "bericht_geraet",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tagesbericht_id": {
+          "name": "tagesbericht_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entfernt_am": {
+          "name": "entfernt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "geraet_id": {
+          "name": "geraet_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stunden": {
+          "name": "stunden",
+          "type": "numeric(4, 2)",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "bericht_geraet_org_id_organisation_id_fk": {
+          "name": "bericht_geraet_org_id_organisation_id_fk",
+          "tableFrom": "bericht_geraet",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organisation",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "bericht_geraet_tagesbericht_fk": {
+          "name": "bericht_geraet_tagesbericht_fk",
+          "tableFrom": "bericht_geraet",
+          "columnsFrom": [
+            "org_id",
+            "tagesbericht_id"
+          ],
+          "tableTo": "tagesbericht",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "bericht_geraet_geraet_fk": {
+          "name": "bericht_geraet_geraet_fk",
+          "tableFrom": "bericht_geraet",
+          "columnsFrom": [
+            "org_id",
+            "geraet_id"
+          ],
+          "tableTo": "geraet",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "bericht_geraet_id_uuidv7": {
+          "name": "bericht_geraet_id_uuidv7",
+          "value": "substring(\"bericht_geraet\".\"id\"::text from 15 for 1) = '7'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.bericht_material": {
+      "name": "bericht_material",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tagesbericht_id": {
+          "name": "tagesbericht_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entfernt_am": {
+          "name": "entfernt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bezeichnung": {
+          "name": "bezeichnung",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "menge": {
+          "name": "menge",
+          "type": "numeric(12, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "einheit": {
+          "name": "einheit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "bericht_material_org_id_organisation_id_fk": {
+          "name": "bericht_material_org_id_organisation_id_fk",
+          "tableFrom": "bericht_material",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organisation",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "bericht_material_tagesbericht_fk": {
+          "name": "bericht_material_tagesbericht_fk",
+          "tableFrom": "bericht_material",
+          "columnsFrom": [
+            "org_id",
+            "tagesbericht_id"
+          ],
+          "tableTo": "tagesbericht",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "bericht_material_id_uuidv7": {
+          "name": "bericht_material_id_uuidv7",
+          "value": "substring(\"bericht_material\".\"id\"::text from 15 for 1) = '7'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.bericht_stunde": {
+      "name": "bericht_stunde",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tagesbericht_id": {
+          "name": "tagesbericht_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entfernt_am": {
+          "name": "entfernt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mitarbeiter_id": {
+          "name": "mitarbeiter_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "taetigkeit": {
+          "name": "taetigkeit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stunden": {
+          "name": "stunden",
+          "type": "numeric(4, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "zuschlag_art": {
+          "name": "zuschlag_art",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "bericht_stunde_org_id_organisation_id_fk": {
+          "name": "bericht_stunde_org_id_organisation_id_fk",
+          "tableFrom": "bericht_stunde",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organisation",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "bericht_stunde_tagesbericht_fk": {
+          "name": "bericht_stunde_tagesbericht_fk",
+          "tableFrom": "bericht_stunde",
+          "columnsFrom": [
+            "org_id",
+            "tagesbericht_id"
+          ],
+          "tableTo": "tagesbericht",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "bericht_stunde_mitarbeiter_fk": {
+          "name": "bericht_stunde_mitarbeiter_fk",
+          "tableFrom": "bericht_stunde",
+          "columnsFrom": [
+            "org_id",
+            "mitarbeiter_id"
+          ],
+          "tableTo": "mitarbeiter",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "bericht_stunde_id_uuidv7": {
+          "name": "bericht_stunde_id_uuidv7",
+          "value": "substring(\"bericht_stunde\".\"id\"::text from 15 for 1) = '7'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.einladung": {
+      "name": "einladung",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rolle": {
+          "name": "rolle",
+          "type": "rolle",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gueltig_bis": {
+          "name": "gueltig_bis",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "eingeloest_am": {
+          "name": "eingeloest_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "einladung_org_id_organisation_id_fk": {
+          "name": "einladung_org_id_organisation_id_fk",
+          "tableFrom": "einladung",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organisation",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "einladung_token_hash_unique": {
+          "name": "einladung_token_hash_unique",
+          "columns": [
+            "token_hash"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.geraet": {
+      "name": "geraet",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kennung": {
+          "name": "kennung",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bezeichnung": {
+          "name": "bezeichnung",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "aktiv": {
+          "name": "aktiv",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "geraet_org_id_organisation_id_fk": {
+          "name": "geraet_org_id_organisation_id_fk",
+          "tableFrom": "geraet",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organisation",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "geraet_org_id_id_unique": {
+          "name": "geraet_org_id_id_unique",
+          "columns": [
+            "org_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "geraet_id_uuidv7": {
+          "name": "geraet_id_uuidv7",
+          "value": "substring(\"geraet\".\"id\"::text from 15 for 1) = '7'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.mitarbeiter": {
+      "name": "mitarbeiter",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "personalnummer": {
+          "name": "personalnummer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "aktiv": {
+          "name": "aktiv",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "mitarbeiter_org_id_organisation_id_fk": {
+          "name": "mitarbeiter_org_id_organisation_id_fk",
+          "tableFrom": "mitarbeiter",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organisation",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "mitarbeiter_org_id_id_unique": {
+          "name": "mitarbeiter_org_id_id_unique",
+          "columns": [
+            "org_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "mitarbeiter_id_uuidv7": {
+          "name": "mitarbeiter_id_uuidv7",
+          "value": "substring(\"mitarbeiter\".\"id\"::text from 15 for 1) = '7'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.organisation": {
+      "name": "organisation",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "anschrift": {
+          "name": "anschrift",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.projekt": {
+      "name": "projekt",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nummer": {
+          "name": "nummer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "auftraggeber_id": {
+          "name": "auftraggeber_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "adresse": {
+          "name": "adresse",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_datum": {
+          "name": "start_datum",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "end_datum": {
+          "name": "end_datum",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "projekt_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'aktiv'"
+        },
+        "archiviert_am": {
+          "name": "archiviert_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "projekt_org_id_organisation_id_fk": {
+          "name": "projekt_org_id_organisation_id_fk",
+          "tableFrom": "projekt",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organisation",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "projekt_auftraggeber_fk": {
+          "name": "projekt_auftraggeber_fk",
+          "tableFrom": "projekt",
+          "columnsFrom": [
+            "org_id",
+            "auftraggeber_id"
+          ],
+          "tableTo": "auftraggeber",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "projekt_org_id_id_unique": {
+          "name": "projekt_org_id_id_unique",
+          "columns": [
+            "org_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "projekt_id_uuidv7": {
+          "name": "projekt_id_uuidv7",
+          "value": "substring(\"projekt\".\"id\"::text from 15 for 1) = '7'"
+        },
+        "projekt_archiviert_am": {
+          "name": "projekt_archiviert_am",
+          "value": "(\"projekt\".\"status\" = 'archiviert') = (\"projekt\".\"archiviert_am\" is not null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.tagesbericht": {
+      "name": "tagesbericht",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "projekt_id": {
+          "name": "projekt_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "berichtsdatum": {
+          "name": "berichtsdatum",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "erfasst_von": {
+          "name": "erfasst_von",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wetter_text": {
+          "name": "wetter_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "temperatur_c": {
+          "name": "temperatur_c",
+          "type": "numeric(4, 1)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bemerkung": {
+          "name": "bemerkung",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "vorkommnisse": {
+          "name": "vorkommnisse",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "bericht_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'entwurf'"
+        },
+        "erstellt_am": {
+          "name": "erstellt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "freigegeben_am": {
+          "name": "freigegeben_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tagesbericht_org_id_organisation_id_fk": {
+          "name": "tagesbericht_org_id_organisation_id_fk",
+          "tableFrom": "tagesbericht",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "tableTo": "organisation",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tagesbericht_projekt_fk": {
+          "name": "tagesbericht_projekt_fk",
+          "tableFrom": "tagesbericht",
+          "columnsFrom": [
+            "org_id",
+            "projekt_id"
+          ],
+          "tableTo": "projekt",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        },
+        "tagesbericht_erfasst_von_fk": {
+          "name": "tagesbericht_erfasst_von_fk",
+          "tableFrom": "tagesbericht",
+          "columnsFrom": [
+            "org_id",
+            "erfasst_von"
+          ],
+          "tableTo": "benutzer",
+          "columnsTo": [
+            "org_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tagesbericht_org_id_id_unique": {
+          "name": "tagesbericht_org_id_id_unique",
+          "columns": [
+            "org_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "tagesbericht_id_uuidv7": {
+          "name": "tagesbericht_id_uuidv7",
+          "value": "substring(\"tagesbericht\".\"id\"::text from 15 for 1) = '7'"
+        },
+        "tagesbericht_freigegeben_am": {
+          "name": "tagesbericht_freigegeben_am",
+          "value": "(\"tagesbericht\".\"status\" = 'entwurf') = (\"tagesbericht\".\"freigegeben_am\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {
+    "public.behinderung_art": {
+      "name": "behinderung_art",
+      "schema": "public",
+      "values": [
+        "wetter",
+        "leitungsfund",
+        "lieferung",
+        "genehmigung",
+        "sonstiges"
+      ]
+    },
+    "public.bericht_status": {
+      "name": "bericht_status",
+      "schema": "public",
+      "values": [
+        "entwurf",
+        "freigegeben",
+        "storniert"
+      ]
+    },
+    "public.projekt_status": {
+      "name": "projekt_status",
+      "schema": "public",
+      "values": [
+        "aktiv",
+        "archiviert"
+      ]
+    },
+    "public.rolle": {
+      "name": "rolle",
+      "schema": "public",
+      "values": [
+        "mitarbeiter",
+        "bauleitung"
+      ]
+    }
+  },
+  "schemas": {},
+  "views": {
+    "public.bericht_behinderung_aktiv": {
+      "name": "bericht_behinderung_aktiv",
+      "schema": "public",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tagesbericht_id": {
+          "name": "tagesbericht_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entfernt_am": {
+          "name": "entfernt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "art": {
+          "name": "art",
+          "type": "behinderung_art",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ausfallstunden": {
+          "name": "ausfallstunden",
+          "type": "numeric(4, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "betroffene_personen": {
+          "name": "betroffene_personen",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "beschreibung": {
+          "name": "beschreibung",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "definition": "select \"id\", \"org_id\", \"tagesbericht_id\", \"entfernt_am\", \"art\", \"ausfallstunden\", \"betroffene_personen\", \"beschreibung\" from \"bericht_behinderung\" where \"bericht_behinderung\".\"entfernt_am\" is null",
+      "materialized": false,
+      "with": {
+        "securityInvoker": true
+      },
+      "isExisting": false
+    },
+    "public.bericht_geraet_aktiv": {
+      "name": "bericht_geraet_aktiv",
+      "schema": "public",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tagesbericht_id": {
+          "name": "tagesbericht_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entfernt_am": {
+          "name": "entfernt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "geraet_id": {
+          "name": "geraet_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stunden": {
+          "name": "stunden",
+          "type": "numeric(4, 2)",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "definition": "select \"id\", \"org_id\", \"tagesbericht_id\", \"entfernt_am\", \"geraet_id\", \"stunden\" from \"bericht_geraet\" where \"bericht_geraet\".\"entfernt_am\" is null",
+      "materialized": false,
+      "with": {
+        "securityInvoker": true
+      },
+      "isExisting": false
+    },
+    "public.bericht_material_aktiv": {
+      "name": "bericht_material_aktiv",
+      "schema": "public",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tagesbericht_id": {
+          "name": "tagesbericht_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entfernt_am": {
+          "name": "entfernt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bezeichnung": {
+          "name": "bezeichnung",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "menge": {
+          "name": "menge",
+          "type": "numeric(12, 3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "einheit": {
+          "name": "einheit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "definition": "select \"id\", \"org_id\", \"tagesbericht_id\", \"entfernt_am\", \"bezeichnung\", \"menge\", \"einheit\" from \"bericht_material\" where \"bericht_material\".\"entfernt_am\" is null",
+      "materialized": false,
+      "with": {
+        "securityInvoker": true
+      },
+      "isExisting": false
+    },
+    "public.bericht_stunde_aktiv": {
+      "name": "bericht_stunde_aktiv",
+      "schema": "public",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tagesbericht_id": {
+          "name": "tagesbericht_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entfernt_am": {
+          "name": "entfernt_am",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mitarbeiter_id": {
+          "name": "mitarbeiter_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "taetigkeit": {
+          "name": "taetigkeit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "stunden": {
+          "name": "stunden",
+          "type": "numeric(4, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "zuschlag_art": {
+          "name": "zuschlag_art",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "definition": "select \"id\", \"org_id\", \"tagesbericht_id\", \"entfernt_am\", \"mitarbeiter_id\", \"taetigkeit\", \"stunden\", \"zuschlag_art\" from \"bericht_stunde\" where \"bericht_stunde\".\"entfernt_am\" is null",
+      "materialized": false,
+      "with": {
+        "securityInvoker": true
+      },
+      "isExisting": false
+    }
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
