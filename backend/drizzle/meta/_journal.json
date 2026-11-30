@@ -64,6 +64,13 @@
       "when": 1796044121489,
       "tag": "0008_bericht_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796044122320,
+      "tag": "0009_bericht_status",
+      "breakpoints": true
     }
   ]
 }
