@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "NODE_ENV=development tsx watch --env-file=../.env src/server.ts",
     "test": "vitest run",
+    "test:isolation": "vitest run src/isolation.db.test.ts --reporter=verbose",
     "db:generate": "drizzle-kit generate",
     "db:rollen": "tsx --env-file-if-exists=../.env src/setup-roles.ts",
     "db:migrate": "tsx --env-file-if-exists=../.env src/migrate.ts",
