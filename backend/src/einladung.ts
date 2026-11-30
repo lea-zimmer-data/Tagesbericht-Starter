@@ -33,6 +33,19 @@ const einloesenBody = z.object({
   passwort: z.string().min(12).max(1024),
 });
 
+// Nur Form der Eingabe, vor jeder Prüfung der Einladung: Die Meldung hängt nicht
+// davon ab, ob es den Token gibt.
+function eingabeFehler(error: z.ZodError) {
+  const felder = new Set(error.issues.map((issue) => issue.path[0]));
+  if (felder.has('name')) {
+    return { fehler: 'Name angeben (höchstens 200 Zeichen)' };
+  }
+  if (felder.has('passwort')) {
+    return { fehler: 'Passwort mit mindestens 12 Zeichen angeben' };
+  }
+  return FEHLER_EINLADUNG;
+}
+
 // Der Token hat 256 Bit Zufall. Ein schneller Hash genügt deshalb, und die Suche
 // über token_hash bleibt möglich.
 export function hashToken(token: string): string {
@@ -87,9 +100,7 @@ export function einloesenRoute(app: FastifyInstance, deps: ApiDeps) {
   app.post('/einladungen/einloesen', async (request, reply) => {
     const body = einloesenBody.safeParse(request.body);
     if (!body.success) {
-      return reply.code(400).send({
-        fehler: 'Name und Passwort (mindestens 12 Zeichen) angeben',
-      });
+      return reply.code(400).send(eingabeFehler(body.error));
     }
     const tokenHash = hashToken(body.data.token);
     // Immer zuerst hashen, damit die Antwortzeit die Fälle nicht trennt.

@@ -347,14 +347,54 @@ describe('POST /api/einladungen/einloesen', () => {
     }
   });
 
+  // undefined fällt bei der JSON-Umwandlung weg: Das Feld fehlt ganz.
   it.each([
-    ['kurzes Passwort', { passwort: 'zu-kurz' }],
-    ['leerer Name', { name: '  ' }],
-    ['Steuerzeichen im Namen', { name: 'a\u0000b' }],
-  ])('lehnt ungültige Eingaben ab: %s (400)', async (_, extra) => {
+    ['fehlt', undefined],
+    ['leer', ''],
+    ['nur Leerzeichen', '   '],
+    ['201 Zeichen', 'x'.repeat(201)],
+    ['Steuerzeichen', 'a\u0000b'],
+    ['keine Zeichenkette', 42],
+  ])(
+    'verlangt einen Namen: %s (400), Einladung bleibt offen',
+    async (_, name) => {
+      const { email, token } = await neueEinladung(a);
+      const res = await einloesen(token, { name });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({
+        fehler: 'Name angeben (höchstens 200 Zeichen)',
+      });
+      expect(await benutzerMit(a.orgId, email)).toEqual([]);
+      expect((await zeileZu(a.orgId, token))?.eingeloestAm).toBeNull();
+      expect((await einloesen(token)).statusCode).toBe(201);
+    },
+  );
+
+  it('speichert den Namen ohne Leerzeichen am Rand in benutzer.name', async () => {
     const { email, token } = await neueEinladung(a);
-    const res = await einloesen(token, extra);
+    const res = await einloesen(token, { name: '  Tilda Öztürk-Brandt ' });
+    expect(res.statusCode).toBe(201);
+    const [user] = await benutzerMit(a.orgId, email);
+    expect(user?.name).toBe('Tilda Öztürk-Brandt');
+  });
+
+  it('meldet einen fehlenden Namen auch bei unbekanntem Token gleich', async () => {
+    const { token } = await neueEinladung(a);
+    const bekannt = await einloesen(token, { name: '' });
+    const unbekannt = await einloesen('unbekannt', { name: '' });
+    expect([unbekannt.statusCode, unbekannt.body]).toEqual([
+      bekannt.statusCode,
+      bekannt.body,
+    ]);
+  });
+
+  it('lehnt ein kurzes Passwort ab (400)', async () => {
+    const { email, token } = await neueEinladung(a);
+    const res = await einloesen(token, { passwort: 'zu-kurz' });
     expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({
+      fehler: 'Passwort mit mindestens 12 Zeichen angeben',
+    });
     expect(await benutzerMit(a.orgId, email)).toEqual([]);
   });
 });

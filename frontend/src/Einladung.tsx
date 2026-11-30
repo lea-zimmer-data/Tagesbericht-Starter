@@ -56,6 +56,11 @@ export function einladen(
   );
 }
 
+/** Fehlertext, wenn der Name fehlt oder nur aus Leerzeichen besteht. */
+export function pruefeName(name: string): string | null {
+  return name.trim() ? null : 'Bitte Namen angeben';
+}
+
 export function einloesen(
   token: string,
   name: string,
@@ -64,7 +69,7 @@ export function einloesen(
 ) {
   return post<{ email: string }>(
     '/api/einladungen/einloesen',
-    { token, name, passwort },
+    { token, name: name.trim(), passwort },
     'Einlösen fehlgeschlagen',
     fetchFn,
   );
@@ -202,8 +207,10 @@ export function EinloesenForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const nameFehler = pruefeName(name);
+    setFehler(nameFehler);
+    if (nameFehler) return;
     setSendet(true);
-    setFehler(null);
     const result = await einloesen(token, name, passwort);
     setSendet(false);
     if (result.ok) {
@@ -219,7 +226,7 @@ export function EinloesenForm({
       <h2>Einladung einlösen</h2>
       <p>
         <label>
-          Name
+          Name (Pflichtfeld)
           <br />
           <input
             type="text"

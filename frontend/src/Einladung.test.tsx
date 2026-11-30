@@ -8,6 +8,7 @@ import {
   einladen,
   einladungLink,
   einloesen,
+  pruefeName,
   tokenFromHash,
 } from './Einladung';
 
@@ -62,9 +63,9 @@ describe('API-Aufrufe', () => {
     });
   });
 
-  it('löst mit Token, Name und Passwort ein', async () => {
+  it('löst mit Token, getrimmtem Namen und Passwort ein', async () => {
     const fetchFn = fakeFetch(201, { email: einladung.email });
-    expect((await einloesen('t', 'Neu', 'geheim', fetchFn)).ok).toBe(true);
+    expect((await einloesen('t', '  Neu ', 'geheim', fetchFn)).ok).toBe(true);
     const [url, init] = vi.mocked(fetchFn).mock.calls[0]!;
     expect(url).toBe('/api/einladungen/einloesen');
     expect(JSON.parse(init!.body as string)).toEqual({
@@ -79,6 +80,24 @@ describe('API-Aufrufe', () => {
     expect(
       await einloesen('t', 'Neu', 'geheim', fakeFetch(400, { fehler })),
     ).toEqual({ ok: false, fehler });
+  });
+});
+
+describe('Name beim Einlösen', () => {
+  it('lehnt leere Namen und nur Leerzeichen ab', () => {
+    for (const name of ['', '   ', '\t']) {
+      expect(pruefeName(name)).toBe('Bitte Namen angeben');
+    }
+    expect(pruefeName(' Neu ')).toBeNull();
+  });
+
+  it('ist im Formular ein Pflichtfeld', () => {
+    const html = renderToString(
+      <EinloesenForm token="t" onEingeloest={() => {}} />,
+    );
+    expect(html).toContain('Name (Pflichtfeld)');
+    const feld = html.match(/<input[^>]*autoComplete="name"[^>]*>/i)?.[0];
+    expect(feld).toMatch(/\brequired\b/);
   });
 });
 
