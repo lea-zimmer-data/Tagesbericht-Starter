@@ -4,7 +4,7 @@ Machbarkeitsnachweis für einen mandantenfähigen digitalen Tagesbericht auf Bau
 
 Stack: TypeScript, React (Vite), Fastify, Drizzle, PostgreSQL 16 mit pgvector, Vitest.
 
-Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02), dazu Tagesberichte samt Behinderungen erfassen und freigeben (F-05 ohne Offline, F-16 Erfassung). Das Backend bietet `GET /health` mit Datenbankprüfung sowie Anmeldung, Abmeldung, Sitzung und Einladungen unter `/api`. Alle Tabellen sind per Row-Level-Security nach Organisation getrennt. `npm run seed` legt zwei Demo-Organisationen mit Benutzern und Stammdaten an. Die Startseite zeigt den Status von `/health`, eine Anmeldeseite und danach Name, Rolle und Organisation; die Bauleitung kann dort Nutzer einladen.
+Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02), dazu Tagesberichte samt Behinderungen erfassen und freigeben (F-05 ohne Offline, F-16 Erfassung) sowie eine Berichtsübersicht mit Filtern (F-09). Das Backend bietet `GET /health` mit Datenbankprüfung sowie Anmeldung, Abmeldung, Sitzung und Einladungen unter `/api`. Alle Tabellen sind per Row-Level-Security nach Organisation getrennt. `npm run seed` legt zwei Demo-Organisationen mit Benutzern und Stammdaten an. Die Startseite zeigt den Status von `/health`, eine Anmeldeseite und danach Name, Rolle und Organisation; die Bauleitung kann dort Nutzer einladen.
 
 ## Voraussetzungen
 
@@ -30,6 +30,11 @@ Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02)
    npm run seed
    ```
    Das Skript gibt E-Mail-Adressen und Passwörter der Demo-Benutzer einmal auf der Konsole aus. Ist `DEMO_PASSWORT` gesetzt, gilt dieses Passwort für alle, sonst erzeugt jeder Lauf neue Zufallspasswörter.
+   Danach bei Bedarf 300 erfundene Berichte (September bis November 2026, sechs Baustellen, teils mit Behinderungen):
+   ```bash
+   npm run seed:berichte
+   ```
+   Wiederholbar ohne Dubletten und mit festem Startwert, setzt keine Passwörter zurück. Läuft als Anwendungsrolle unter allen Datenbankregeln; freigegebene Berichte lassen sich danach nicht mehr ändern.
 6. Anwendung starten:
    ```bash
    npm run dev
@@ -117,7 +122,8 @@ Grenzen:
 - Die Datenbank sperrt archivierte Projekte und deaktivierte Mitarbeiter oder Geräte nicht, das prüft nur die API. Wird etwas in genau dem Moment archiviert, in dem gespeichert wird, kann die Verwendung noch durchgehen: Mitarbeiter dürfen Stammdaten nicht sperren (RLS).
 - Ein älterer Entwurf mit inzwischen archiviertem Projekt oder deaktivierter Person lässt sich nicht freigeben, auch wenn die Stunden vorher geleistet wurden. Reaktivieren geht nur in der Datenbank, denn die Pflege der Stammdaten in der Oberfläche ist zurückgestellt (F-04).
 - Der letzte Stand gewinnt: Bearbeiten zwei Geräte denselben Entwurf, überschreibt das spätere Speichern Kopf und gemeinsame Zeilen. Auch ein verspätet ankommender alter Aufruf kann das. Entfernte Zeilen kommen dabei nicht zurück.
-- Ohne Liste (F-09) findet man einen Entwurf über seine Adresse (`#bericht=<id>`) oder, nur den letzten auf diesem Gerät, über „Letzten Entwurf öffnen“.
+- Die Übersicht zeigt keine Gesamtzahl, sondern lädt seitenweise nach. Nach dem Öffnen eines Berichts bleiben die Filter erhalten, die Liste beginnt aber wieder oben.
+- Demo-Berichte (`npm run seed:berichte`) tragen als `freigegeben_am` und im Audit den Zeitpunkt des Skriptlaufs, nicht das Berichtsdatum: Beides setzt die Datenbank. Stornierte gibt es nicht, weil der Übergang fehlt (F-11).
 - Nicht gespeicherte Eingaben überstehen Fehler beim Senden, aber kein Neuladen der Seite (davor warnt der Browser). Offline-Erfassung ist AP-G.
 - Ein Bericht ohne Zeilen darf freigegeben werden.
 - IDs sind global eindeutig: Gibt ein Client eine ID vor, die eine andere Organisation schon nutzt, entsteht ein Schlüsselkonflikt. Er verrät nur, dass es die ID gibt; eine zufällige UUIDv7 ist praktisch nicht zu erraten.
@@ -125,16 +131,25 @@ Grenzen:
 
 ### Routen
 
-| Route                             | Zweck                                                              |
-| --------------------------------- | ------------------------------------------------------------------ |
-| `GET /api/auswahl`                | nicht archivierte Projekte, aktive Mitarbeiter und Geräte          |
-| `GET /api/berichte/:id`           | Bericht mit allen nicht entfernten Zeilen                          |
-| `PUT /api/berichte/:id`           | anlegen (201) oder Entwurf ändern (200), die ID vergibt der Client |
-| `POST /api/berichte/:id/freigabe` | freigeben, nur durch den Erfasser                                  |
+| Route                             | Zweck                                                                      |
+| --------------------------------- | -------------------------------------------------------------------------- |
+| `GET /api/auswahl`                | nicht archivierte Projekte, aktive Mitarbeiter und Geräte                  |
+| `GET /api/berichte`               | Übersicht mit Filtern, seitenweise                                         |
+| `GET /api/berichtsfilter`         | Projekte und Mitarbeiter für die Filter, auch archivierte und deaktivierte |
+| `GET /api/berichte/:id`           | Bericht mit allen nicht entfernten Zeilen                                  |
+| `PUT /api/berichte/:id`           | anlegen (201) oder Entwurf ändern (200), die ID vergibt der Client         |
+| `POST /api/berichte/:id/freigabe` | freigeben, nur durch den Erfasser                                          |
 
 - 404: Bericht für diesen Benutzer nicht sichtbar, gleicher Text wie bei einer unbekannten ID. 403: Die Bauleitung ändert einen fremden Entwurf. 409: Der Bericht ist kein Entwurf mehr, auch bei ungültigem Body. 400: Eingaben, mit `felder` für alle Meldungen.
 - Idempotent: Wiederholtes Senden derselben Eingabe ändert nichts und schreibt kein weiteres Audit. Zeilen entfernt nur die Liste `entfernt`, Weglassen nicht.
 - Archivierte Projekte und deaktivierte Mitarbeiter oder Geräte: neue Verwendungen lehnt das Speichern ab (400). Unveränderte Verweise eines älteren Entwurfs bleiben speicherbar und sind in der Oberfläche gekennzeichnet; die Freigabe lehnt sie ab und nennt die Zeile.
+
+### Übersicht (F-09)
+
+- Filter, alle freiwillig und kombinierbar: `projektId`, `von`, `bis`, `mitarbeiterId`, `status`. „Mitarbeiter“ meint eine Person in einer nicht entfernten Stundenzeile, nicht den Erfasser.
+- Neueste zuerst, 25 je Seite, weiter mit `nach=<datum>_<id>` aus `weiter`. Ein neuer Bericht verschiebt dadurch keine Seite.
+- Wer welche Berichte sieht, entscheidet allein die RLS. Fremde oder unbekannte IDs im Filter ergeben eine leere Liste.
+- Indizes: Migration 0010. `bericht-liste.perf.db.test.ts` prüft jede Filterkombination unter 500 ms bei 5.000 Berichten, mit veralteter und mit frischer Tabellenstatistik. Der Test läuft nach allen anderen.
 
 ## Anmeldung und Sitzung
 
