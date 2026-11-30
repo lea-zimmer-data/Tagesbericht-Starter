@@ -31,15 +31,21 @@ const orgIdSchema = z.uuid({ error: 'orgId ist keine gültige UUID' });
  * Führt `work` in einer Transaktion aus, in der app.current_org gesetzt ist.
  * set_config(..., true) gilt nur für diese Transaktion: Eine Verbindung aus
  * dem Pool trägt den Mandantenkontext danach nicht weiter.
+ * Mit benutzerId gilt zusätzlich app.current_benutzer (Rollenprüfung in der
+ * Datenbank, Migration 0006); ohne ist der Wert leer.
  */
 export async function withOrg<T>(
   db: Db,
   orgId: string,
   work: (tx: Tx) => Promise<T>,
+  benutzerId?: string,
 ): Promise<T> {
   const id = orgIdSchema.parse(orgId);
   return db.transaction(async (tx) => {
     await tx.execute(sql`select set_config('app.current_org', ${id}, true)`);
+    await tx.execute(
+      sql`select set_config('app.current_benutzer', ${benutzerId ?? ''}, true)`,
+    );
     return work(tx);
   });
 }

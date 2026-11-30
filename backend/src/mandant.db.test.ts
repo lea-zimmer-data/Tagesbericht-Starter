@@ -46,6 +46,10 @@ async function anlegen(name: string): Promise<Mandant> {
         rolle: 'bauleitung',
       })
       .returning();
+    // Einladen darf nur die Bauleitung (Migration 0006).
+    await tx.execute(
+      sql`select set_config('app.current_benutzer', ${user!.id}, true)`,
+    );
     const [inv] = await tx
       .insert(einladung)
       .values({
@@ -226,12 +230,23 @@ describe('mit Kontext Organisation A', () => {
     const verschieben = await fehlerVon(
       withOrg(app.db, a.orgId, (tx) =>
         tx
+          .update(benutzer)
+          .set({ orgId: b.orgId })
+          .where(eq(benutzer.id, a.benutzerId)),
+      ),
+    );
+    expect(verschieben).toMatch(/row-level security/);
+
+    // An einladung darf die Anwendung org_id gar nicht ändern (Migration 0006).
+    const einladungVerschieben = await fehlerVon(
+      withOrg(app.db, a.orgId, (tx) =>
+        tx
           .update(einladung)
           .set({ orgId: b.orgId })
           .where(eq(einladung.id, a.einladungId)),
       ),
     );
-    expect(verschieben).toMatch(/row-level security/);
+    expect(einladungVerschieben).toMatch(/permission denied/);
   });
 });
 
@@ -393,6 +408,110 @@ describe('Anmeldefunktion anmeldung_benutzer', () => {
       prosecdef: true,
       rolcanlogin: false,
       rolbypassrls: false,
+      public_darf: false,
+      app_darf: true,
+      owner_create: false,
+    });
+  });
+});
+
+describe('Einladen nur durch die Bauleitung (R-3.1)', () => {
+  function einfuegen(orgId: string, benutzerId?: string) {
+    return withOrg(
+      app.db,
+      orgId,
+      (tx) =>
+        tx.insert(einladung).values({
+          orgId,
+          email: 'policy@a.example',
+          rolle: 'mitarbeiter',
+          tokenHash: randomUUID(),
+          gueltigBis: new Date(),
+        }),
+      benutzerId,
+    );
+  }
+
+  it('erlaubt der Bauleitung das Anlegen (Positivkontrolle)', async () => {
+    await expect(einfuegen(a.orgId, a.benutzerId)).resolves.toBeDefined();
+  });
+
+  it('verweigert es ohne Benutzerkontext und mit Benutzer einer anderen Organisation', async () => {
+    for (const benutzerId of [undefined, b.benutzerId]) {
+      expect(await fehlerVon(einfuegen(a.orgId, benutzerId))).toMatch(
+        /row-level security/,
+      );
+    }
+  });
+
+  it.each([
+    ['Mitarbeiter', { rolle: 'mitarbeiter', aktiv: true }],
+    ['deaktivierte Bauleitung', { rolle: 'bauleitung', aktiv: false }],
+  ] as const)('verweigert es: %s', async (_, werte) => {
+    const [user] = await withOrg(app.db, a.orgId, (tx) =>
+      tx
+        .insert(benutzer)
+        .values({
+          orgId: a.orgId,
+          email: `${randomUUID()}@a.example`,
+          name: 'Ohne Recht',
+          ...werte,
+        })
+        .returning(),
+    );
+    expect(await fehlerVon(einfuegen(a.orgId, user!.id))).toMatch(
+      /row-level security/,
+    );
+  });
+
+  it('erlaubt an bestehenden Einladungen nur eingeloest_am zu ändern', async () => {
+    for (const werte of [
+      { rolle: 'bauleitung' as const },
+      { gueltigBis: new Date() },
+      { email: 'anders@a.example' },
+      { tokenHash: 'x' },
+    ]) {
+      const meldung = await fehlerVon(
+        withOrg(app.db, a.orgId, (tx) =>
+          tx
+            .update(einladung)
+            .set(werte)
+            .where(eq(einladung.id, a.einladungId)),
+        ),
+      );
+      expect(meldung).toMatch(/permission denied/);
+    }
+  });
+});
+
+describe('Funktion einladung_organisation', () => {
+  it('liefert nur die org_id zu einem exakten Token-Hash', async () => {
+    const [inv] = await withOrg(app.db, b.orgId, (tx) =>
+      tx.select().from(einladung).where(eq(einladung.id, b.einladungId)),
+    );
+    for (const [hash, erwartet] of [
+      [inv!.tokenHash, b.orgId],
+      ['%', null],
+      ['', null],
+    ] as const) {
+      const [row] = await app.db.execute<{ org: string | null }>(
+        sql`select einladung_organisation(${hash}) as org`,
+      );
+      expect(row!.org).toBe(erwartet);
+    }
+  });
+
+  it('gehört der Rolle ohne Login; nur die Anwendung darf sie ausführen', async () => {
+    const [row] = await app.db.execute(sql`
+      select pg_get_userbyid(p.proowner) as owner, p.prosecdef,
+             exists (select 1 from aclexplode(p.proacl) acl
+                     where acl.grantee = 0 and acl.privilege_type = 'EXECUTE') as public_darf,
+             has_function_privilege(${APP_ROLE}, p.oid, 'EXECUTE') as app_darf,
+             has_schema_privilege(p.proowner, 'public', 'CREATE') as owner_create
+      from pg_proc p where p.proname = 'einladung_organisation'`);
+    expect(row).toEqual({
+      owner: LOGIN_LOOKUP_ROLE,
+      prosecdef: true,
       public_darf: false,
       app_darf: true,
       owner_create: false,
