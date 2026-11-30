@@ -4,7 +4,7 @@ Machbarkeitsnachweis für einen mandantenfähigen digitalen Tagesbericht auf Bau
 
 Stack: TypeScript, React (Vite), Fastify, Drizzle, PostgreSQL 16 mit pgvector, Vitest.
 
-Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02). Das Backend bietet `GET /health` mit Datenbankprüfung sowie Anmeldung, Abmeldung, Sitzung und Einladungen unter `/api`. Die Migrationen legen `organisation`, `benutzer` und `einladung` an, alle per Row-Level-Security nach Organisation getrennt. `npm run seed` legt zwei Demo-Organisationen an. Die Startseite zeigt den Status von `/health`, eine Anmeldeseite und danach Name, Rolle und Organisation; die Bauleitung kann dort Nutzer einladen.
+Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02), dazu das Datenmodell für den Tagesbericht (noch ohne API-Routen und Oberfläche). Das Backend bietet `GET /health` mit Datenbankprüfung sowie Anmeldung, Abmeldung, Sitzung und Einladungen unter `/api`. Alle Tabellen sind per Row-Level-Security nach Organisation getrennt. `npm run seed` legt zwei Demo-Organisationen mit Benutzern und Stammdaten an. Die Startseite zeigt den Status von `/health`, eine Anmeldeseite und danach Name, Rolle und Organisation; die Bauleitung kann dort Nutzer einladen.
 
 ## Voraussetzungen
 
@@ -25,7 +25,7 @@ Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02)
    npm run db:rollen -w backend
    npm run db:migrate -w backend
    ```
-5. Demo-Daten anlegen (wiederholbar):
+5. Demo-Daten anlegen (wiederholbar; je Organisation auch Auftraggeber, drei Baustellen, Mitarbeiter und Geräte):
    ```bash
    npm run seed
    ```
@@ -54,12 +54,12 @@ Ohne Codespaces (Devcontainer lokal, aber ohne automatisches Setup): einmal `bas
 
 ### Datenbankrollen
 
-| Rolle                    | Zweck                                              | Rechte                                                                                                                                                                                                                                                                                     |
-| ------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Admin (`POSTGRES_USER`)  | Superuser des Containers                           | nur `npm run db:rollen`                                                                                                                                                                                                                                                                    |
-| `tagesbericht_migration` | Eigentümerin von Datenbank und Tabellen            | Migrationen, legt in `npm run seed` die Organisationen an; unterliegt bei `benutzer` und `einladung` wegen `FORCE ROW LEVEL SECURITY` ebenfalls den Policies                                                                                                                               |
-| `tagesbericht_app`       | einzige Rolle der Anwendung (`DATABASE_URL`)       | kein Superuser, kein BYPASSRLS; `SELECT`, `INSERT`, `UPDATE` auf `benutzer`; `SELECT`, `INSERT` (nur Bauleitung) und `UPDATE` nur von `eingeloest_am` auf `einladung`; kein `DELETE`; nur `SELECT` auf `organisation`; `EXECUTE` auf `anmeldung_benutzer()` und `einladung_organisation()` |
-| `tagesbericht_anmeldung` | Eigentümerin der beiden Suchfunktionen, ohne Login | `SELECT` auf die Spalten `id`, `org_id`, `email`, `passwort_hash`, `aktiv` von `benutzer` sowie `org_id`, `token_hash` von `einladung`, eigene Policies nur für diese Rolle                                                                                                                |
+| Rolle                    | Zweck                                              | Rechte                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Admin (`POSTGRES_USER`)  | Superuser des Containers                           | nur `npm run db:rollen`                                                                                                                                                                                                                                                                                                                                      |
+| `tagesbericht_migration` | Eigentümerin von Datenbank und Tabellen            | Migrationen, legt in `npm run seed` die Organisationen an; unterliegt außer bei `organisation` wegen `FORCE ROW LEVEL SECURITY` ebenfalls den Policies                                                                                                                                                                                                       |
+| `tagesbericht_app`       | einzige Rolle der Anwendung (`DATABASE_URL`)       | kein Superuser, kein BYPASSRLS; `SELECT`, `INSERT`, `UPDATE` auf `benutzer`; `SELECT`, `INSERT` (nur Bauleitung) und `UPDATE` nur von `eingeloest_am` auf `einladung`; kein `DELETE`; nur `SELECT` auf `organisation`; Stammdaten und Berichte: siehe „Tagesbericht: Rollen und Status“; `EXECUTE` auf `anmeldung_benutzer()` und `einladung_organisation()` |
+| `tagesbericht_anmeldung` | Eigentümerin der beiden Suchfunktionen, ohne Login | `SELECT` auf die Spalten `id`, `org_id`, `email`, `passwort_hash`, `aktiv` von `benutzer` sowie `org_id`, `token_hash` von `einladung`, eigene Policies nur für diese Rolle                                                                                                                                                                                  |
 
 ### Mandantenkontext `app.current_org`
 
@@ -67,6 +67,7 @@ Ohne Codespaces (Devcontainer lokal, aber ohne automatisches Setup): einmal `bas
 - Den Kontext setzt `withOrg(db, orgId, work)` aus `backend/src/db.ts` per `set_config(..., true)` nur für eine Transaktion, damit keine Verbindung aus dem Pool ihn weiterträgt.
 - `organisation`: Policy `id = app.current_org`, nur `SELECT` für die Anwendung. RLS ist aktiv, aber ohne `FORCE`, damit die Eigentümerin Organisationen anlegen kann.
 - Nichts wird physisch gelöscht (R-5.5): Benutzer werden über `aktiv` deaktiviert.
+- Fremdschlüsselprüfungen umgehen RLS. Verweise zwischen fachlichen Tabellen sind deshalb zusammengesetzt, `(org_id, x_id)` auf `(org_id, id)`. Ein Test prüft das im Datenbankkatalog für alle Tabellen, auch künftige.
 
 ### Isolationstest (R-4.3)
 
@@ -88,6 +89,33 @@ Ein Sicherungsnetz im selben Test liest alle registrierten Fastify-Routen aus un
 3. Nur wenn die Route keine Daten einer Organisation berührt: in `ohneMandantenbezug` mit Begründung eintragen.
 4. Zu jeder `GET`-Route legt Fastify eine `HEAD`-Route an; auch sie braucht einen Eintrag.
 5. Neue fachliche Tabellen in `bestand()` ergänzen, damit Änderungen an B auffallen, und neue Kennungen in `erwarteKeineDatenVonB()`.
+
+## Tagesbericht: Rollen und Status
+
+Tabellen nach `docs/Anforderung.md`, Abschnitt 5 (Migrationen 0007 bis 0009). Die Regeln gelten in der Datenbank, unabhängig von der Anwendung (R-3.1):
+
+| Bereich                                            | Mitarbeiter                            | Bauleitung                                                 |
+| -------------------------------------------------- | -------------------------------------- | ---------------------------------------------------------- |
+| `auftraggeber`, `projekt`, `mitarbeiter`, `geraet` | lesen                                  | lesen, anlegen, ändern                                     |
+| `tagesbericht` und Zeilen (`bericht_*`)            | nur eigene lesen, anlegen, ändern      | alle der Organisation lesen, nur eigene anlegen und ändern |
+| `audit_eintrag`                                    | eigene lesen, im eigenen Namen anfügen | alle lesen, im eigenen Namen anfügen                       |
+
+- Der Benutzer kommt aus `app.current_benutzer` (`withOrg(..., benutzerId)`). Ohne aktiven Benutzer der Organisation gibt es keine Berichte zu sehen und nichts zu schreiben.
+- Status (R-5.1): nur `entwurf` → `freigegeben`. Danach sind Bericht und Zeilen eingefroren, auch gegen neue Zeilen. Verstöße melden SQLSTATE `TB001`. `storniert` existiert als Wert, aber ohne Übergang (F-11).
+- Zeilen im Entwurf werden über `entfernt_am` als entfernt markiert. Anzeige und Auswertungen lesen die Sichten `bericht_*_aktiv`.
+- Kein `DELETE` für die Anwendung. `id`, `org_id`, `tagesbericht_id`, `erfasst_von`, `erstellt_am` und `freigegeben_am` kann sie nicht ändern, `audit_eintrag` nur lesen und anfügen.
+- IDs sind UUIDv7 und dürfen vom Client kommen; andere Versionen lehnt die Datenbank ab.
+
+Grenzen:
+
+- Keine Zuordnung von Mitarbeitern zu Projekten (zurückgestellt): Mitarbeiter sehen alle Projekte ihrer Organisation, nicht nur zugewiesene.
+- Keine Verknüpfung von `mitarbeiter` (Stammdaten) mit `benutzer` (Konto) (zurückgestellt): „Eigener Bericht“ heißt, der angemeldete Benutzer hat ihn erfasst (`erfasst_von`).
+- `audit_eintrag` schreibt die Anwendung. Solange es keine Berichtsrouten gibt, entstehen keine Einträge; NF-10 ist noch nicht erfüllt.
+- `benutzer` hat keine Rollen-Policy. Wer als `tagesbericht_app` beliebiges SQL ausführen kann, könnte dort seine Rolle ändern oder `app.current_benutzer` selbst setzen. Die Rollenregeln schützen vor Fehlern in Abfragen der Anwendung, nicht vor beliebigem SQL.
+- Direkte Abfragen der Basistabellen zeigen auch entfernte Zeilen.
+- Die Datenbank sperrt archivierte Projekte und deaktivierte Mitarbeiter oder Geräte nicht für neue Berichte. Das regelt später die Auswahl (F-03, F-04).
+- IDs sind global eindeutig: Gibt ein Client eine ID vor, die eine andere Organisation schon nutzt, entsteht ein Schlüsselkonflikt. Er verrät nur, dass es die ID gibt; eine zufällige UUIDv7 ist praktisch nicht zu erraten.
+- `hash_self` und `hash_prev` kommen mit AP-E, `bericht_embedding` mit AP-D.
 
 ## Anmeldung und Sitzung
 
