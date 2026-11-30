@@ -361,7 +361,7 @@ async function aufruf<T>(
       ok: false,
       status: 401,
       fehler:
-        'Sitzung abgelaufen. Bitte in einem neuen Tab anmelden und hier erneut senden',
+        'Sitzung abgelaufen. Bitte in einem neuen Tab anmelden und hier erneut versuchen',
     };
   }
   // Ohne Backend antwortet der Proxy selbst, ohne Text für den Nutzer.
@@ -490,6 +490,8 @@ async function nachSperre(
     : fehler;
 }
 
+export const datumDe = (iso: string) => iso.split('-').reverse().join('.');
+
 // --- Wiederfinden ---
 
 const PRAEFIX = '#bericht=';
@@ -500,22 +502,100 @@ export function berichtIdAusHash(hash: string): string | null {
 
 export const berichtHash = (id: string) => PRAEFIX + id;
 
-const MERKER = 'letzter-entwurf';
+/** Adresse eines noch nie gespeicherten Berichts. */
+export const NEU_HASH = '#neuer-bericht';
 
-// localStorage kann fehlen oder gesperrt sein; es ist nur eine Bequemlichkeit.
-export function merkeEntwurf(id: string | null) {
-  try {
-    if (id) localStorage.setItem(MERKER, id);
-    else localStorage.removeItem(MERKER);
-  } catch {
-    // ohne Merker weiter
-  }
+export type Ziel = { art: 'liste' | 'neu' } | { art: 'bericht'; id: string };
+
+/** Was die Adresse zeigt. null: gehört nicht hierher (Einladungslink). */
+export function zielAusHash(hash: string): Ziel | null {
+  const id = berichtIdAusHash(hash);
+  if (id) return { art: 'bericht', id };
+  if (hash === NEU_HASH) return { art: 'neu' };
+  return hash.startsWith('#einladung=') ? null : { art: 'liste' };
 }
 
-export function gemerkterEntwurf(): string | null {
-  try {
-    return localStorage.getItem(MERKER);
-  } catch {
-    return null;
+// --- Übersicht (F-09) ---
+
+export interface ListenEintrag {
+  id: string;
+  berichtsdatum: string;
+  status: Bericht['status'];
+  erfasstVon: string;
+  eigener: boolean;
+  projekt: { nummer: string; name: string; archiviert: boolean };
+}
+
+export interface ListenSeite {
+  berichte: ListenEintrag[];
+  /** Schlüssel der nächsten Seite. */
+  weiter: string | null;
+}
+
+export interface Filterwerte {
+  projekte: {
+    id: string;
+    nummer: string;
+    name: string;
+    archiviert: boolean;
+  }[];
+  mitarbeiter: { id: string; name: string; aktiv: boolean }[];
+}
+
+/** Leerer Text heißt: nicht filtern. */
+export interface Filter {
+  projektId: string;
+  von: string;
+  bis: string;
+  mitarbeiterId: string;
+  status: string;
+}
+
+export const leererFilter: Filter = {
+  projektId: '',
+  von: '',
+  bis: '',
+  mitarbeiterId: '',
+  status: '',
+};
+
+export const statusNamen: Record<Bericht['status'], string> = {
+  entwurf: 'Entwurf',
+  freigegeben: 'freigegeben',
+  storniert: 'storniert',
+};
+
+export function listenUrl(filter: Filter, nach: string | null = null): string {
+  const query = new URLSearchParams();
+  for (const [name, wert] of Object.entries(filter)) {
+    if (wert) query.set(name, wert);
   }
+  if (nach) query.set('nach', nach);
+  const text = query.toString();
+  return text ? `/api/berichte?${text}` : '/api/berichte';
+}
+
+export function ladeListe(
+  filter: Filter,
+  nach: string | null = null,
+  fetchFn: typeof fetch = fetch,
+) {
+  return aufruf<ListenSeite>(listenUrl(filter, nach), {}, fetchFn);
+}
+
+export function ladeFilterwerte(fetchFn: typeof fetch = fetch) {
+  return aufruf<Filterwerte>('/api/berichtsfilter', {}, fetchFn);
+}
+
+/**
+ * Verwirft verspätete Antworten: Liefert null, wenn inzwischen eine neuere
+ * Anfrage gestellt wurde.
+ */
+export function nurNeueste() {
+  let letzte = 0;
+  return async <T>(antwort: Promise<T>): Promise<T | null> => {
+    const meine = ++letzte;
+    const wert = await antwort;
+    return meine === letzte ? wert : null;
+  };
 }

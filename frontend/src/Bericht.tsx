@@ -1,15 +1,15 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { control } from './common';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BerichtListe } from './BerichtListe';
+import { feld, karte, knopf, reihe, verweis } from './stil';
 import {
   ausBericht,
   behinderungArten,
   berichtHash,
-  berichtIdAusHash,
-  gemerkterEntwurf,
+  datumDe,
   ladeAuswahl,
   ladeBericht,
   leeresFormular,
-  merkeEntwurf,
+  leererFilter,
   mitAenderung,
   mitBehinderung,
   mitGeraet,
@@ -17,28 +17,18 @@ import {
   mitStunde,
   ohneZeile,
   speichere,
+  NEU_HASH,
+  nurNeueste,
   speichereUndGibFrei,
+  statusNamen,
+  zielAusHash,
   type Auswahl,
   type BehinderungArt,
   type Bericht,
   type Ergebnis,
+  type Filter,
   type Formular,
 } from './bericht-logik';
-
-// NF-4: mindestens 48 × 48 px. Felder über die volle Breite des Smartphones.
-const knopf: CSSProperties = { ...control, minWidth: 48, padding: '0 16px' };
-const feld: CSSProperties = {
-  ...control,
-  width: '100%',
-  boxSizing: 'border-box',
-};
-const reihe: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8 };
-const karte: CSSProperties = {
-  border: '1px solid #767676',
-  borderRadius: 8,
-  padding: 12,
-  margin: '12px 0',
-};
 
 function Feld({ name, children }: { name: string; children: ReactNode }) {
   return (
@@ -377,15 +367,13 @@ export function BerichtFormular({
 
 const de = (n: number) => n.toLocaleString('de-DE');
 
-const datumDe = (iso: string) => iso.split('-').reverse().join('.');
-
 export function BerichtLesen({ bericht: b }: { bericht: Bericht }) {
   return (
     <article>
       <dl>
         <dt>Status</dt>
         <dd>
-          {b.status}
+          {statusNamen[b.status]}
           {b.freigegebenAm &&
             ` am ${new Date(b.freigegebenAm).toLocaleString('de-DE')}`}
         </dd>
@@ -479,6 +467,12 @@ export function BerichtBereich({
   const [meldung, setMeldung] = useState<string | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
   const [gesperrt, setGesperrt] = useState(false);
+  // Noch nie gespeichert: Der Server kennt die ID nicht.
+  const [neu, setNeu] = useState(false);
+  const [laedt, setLaedt] = useState(false);
+  // Hier statt in der Liste, damit Filter das Öffnen eines Berichts überstehen.
+  const [filter, setFilter] = useState<Filter>(leererFilter);
+  const [neueste] = useState(nurNeueste);
 
   useEffect(() => {
     onUngespeichert(geaendert);
@@ -488,66 +482,111 @@ export function BerichtBereich({
     return () => window.removeEventListener('beforeunload', warnen);
   }, [geaendert, onUngespeichert]);
 
-  // Einmal beim Start: Bericht aus der Adresse öffnen.
+  // Die Adresse bestimmt, was zu sehen ist: Liste, neuer Bericht, Bericht.
+  const folge = useRef(() => {});
   useEffect(() => {
-    const id = berichtIdAusHash(window.location.hash);
-    if (id) void oeffnen(id);
+    folge.current = adresseFolgen;
+  });
+  useEffect(() => {
+    const beiWechsel = () => folge.current();
+    beiWechsel();
+    window.addEventListener('hashchange', beiWechsel);
+    return () => window.removeEventListener('hashchange', beiWechsel);
   }, []);
+
+  /** Adresse zu dem, was gerade zu sehen ist. */
+  function gezeigteAdresse(): string {
+    const id = gelesen?.id ?? formular?.id;
+    if (!id) return window.location.pathname;
+    return neu ? NEU_HASH : berichtHash(id);
+  }
+
+  function adresseFolgen() {
+    const ziel = zielAusHash(window.location.hash);
+    if (!ziel) return;
+    const offen = gelesen?.id ?? formular?.id;
+    if (ziel.art === 'bericht' ? ziel.id === offen && !neu : false) return;
+    if (ziel.art === 'neu' && neu) return;
+    // Beim Senden bleiben, sonst landete die Antwort in der falschen Ansicht.
+    if (sendet || (geaendert && !window.confirm(VERWERFEN))) {
+      window.history.pushState(null, '', gezeigteAdresse());
+      return;
+    }
+    if (ziel.art === 'bericht') void oeffnen(ziel.id);
+    else if (ziel.art === 'neu') void beginnen();
+    else zurListe();
+  }
 
   function zeigen(bericht: Bericht) {
     const entwurf = bericht.status === 'entwurf' && bericht.eigener;
     setFormular(entwurf ? ausBericht(bericht) : null);
     setGelesen(entwurf ? null : bericht);
+    setNeu(false);
+    setFragt(false);
     setGeaendert(false);
     setGesperrt(false);
-    merkeEntwurf(entwurf ? bericht.id : null);
     window.history.replaceState(null, '', berichtHash(bericht.id));
   }
 
-  async function auswahlLaden(): Promise<boolean> {
-    const r = await ladeAuswahl();
-    if (r.ok) setAuswahl(r.daten);
-    else setFehler(r.fehler);
-    return r.ok;
-  }
-
   async function oeffnen(id: string) {
-    setSendet(true);
+    setLaedt(true);
     setFehler(null);
     setMeldung(null);
-    const [, r] = await Promise.all([auswahlLaden(), ladeBericht(id)]);
-    setSendet(false);
-    if (r.ok) zeigen(r.daten);
-    else {
-      setFehler(r.fehler);
-      // Gelöschte Adresse oder anderes Konto auf diesem Gerät.
-      if (r.status === 404) merkeEntwurf(null);
+    const antwort = await neueste(
+      Promise.all([ladeAuswahl(), ladeBericht(id)]),
+    );
+    if (!antwort) return;
+    setLaedt(false);
+    const [a, b] = antwort;
+    if (b.ok && a.ok) {
+      setAuswahl(a.daten);
+      zeigen(b.daten);
+      return;
     }
+    setFehler(!b.ok ? b.fehler : !a.ok ? a.fehler : null);
+    // Zurück auf das Gezeigte, damit derselbe Eintrag erneut antippbar ist.
+    window.history.replaceState(null, '', gezeigteAdresse());
   }
 
-  async function neu() {
-    setSendet(true);
+  async function beginnen() {
+    setLaedt(true);
     setFehler(null);
     setMeldung(null);
-    const ok = await auswahlLaden();
-    setSendet(false);
-    if (!ok) return;
+    const a = await neueste(ladeAuswahl());
+    if (!a) return;
+    setLaedt(false);
+    if (!a.ok) {
+      setFehler(a.fehler);
+      window.history.replaceState(null, '', gezeigteAdresse());
+      return;
+    }
+    setAuswahl(a.daten);
     setGelesen(null);
+    setFragt(false);
     setGeaendert(false);
     setGesperrt(false);
+    setNeu(true);
     setFormular(leeresFormular());
   }
 
-  function schliessen() {
-    if (geaendert && !window.confirm(VERWERFEN)) return;
+  function zurListe() {
+    // Eine noch laufende Antwort zum Öffnen verfällt.
+    void neueste(Promise.resolve());
+    setLaedt(false);
     setFormular(null);
     setGelesen(null);
+    setNeu(false);
     setGeaendert(false);
     setGesperrt(false);
     setFragt(false);
     setFehler(null);
     setMeldung(null);
-    window.history.replaceState(null, '', window.location.pathname);
+  }
+
+  function schliessen() {
+    if (geaendert && !window.confirm(VERWERFEN)) return;
+    window.history.pushState(null, '', window.location.pathname);
+    zurListe();
   }
 
   function aendern(f: Formular) {
@@ -615,7 +654,7 @@ export function BerichtBereich({
       <section>
         <h2>Tagesbericht erfassen</h2>
         <fieldset
-          disabled={sendet}
+          disabled={sendet || laedt}
           style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
         >
           <BerichtFormular
@@ -683,31 +722,17 @@ export function BerichtBereich({
     );
   }
 
-  const gemerkt = gemerkterEntwurf();
   return (
     <section>
-      <h2>Tagesbericht</h2>
+      <h2>Tagesberichte</h2>
       {meldungen}
-      <div style={reihe}>
-        <button
-          type="button"
-          style={knopf}
-          disabled={sendet}
-          onClick={() => void neu()}
-        >
+      {laedt && <p role="status">Lade …</p>}
+      <p>
+        <a href={NEU_HASH} style={verweis}>
           Neuer Bericht
-        </button>
-        {gemerkt && (
-          <button
-            type="button"
-            style={knopf}
-            disabled={sendet}
-            onClick={() => void oeffnen(gemerkt)}
-          >
-            Letzten Entwurf öffnen
-          </button>
-        )}
-      </div>
+        </a>
+      </p>
+      <BerichtListe filter={filter} onFilter={setFilter} />
     </section>
   );
 }
