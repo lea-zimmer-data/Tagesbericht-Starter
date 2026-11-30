@@ -78,7 +78,7 @@ Ohne Codespaces (Devcontainer lokal, aber ohne automatisches Setup): einmal `bas
 ## Einladungen und Rollen
 
 - `POST /api/einladungen` (`{ email, rolle }`): nur Bauleitung, sonst 403. Die Antwort enthält den Token genau einmal; in der Datenbank steht nur sein SHA-256-Hash. Gültig 7 Tage, einmal einlösbar.
-- `POST /api/einladungen/einloesen` (`{ token, name, passwort }`, Passwort mindestens 12 Zeichen): ohne Sitzung. Legt den Benutzer mit E-Mail, Rolle und Organisation der Einladung an. Danach normal anmelden.
+- `POST /api/einladungen/einloesen` (`{ token, name, passwort }`, Name Pflicht mit höchstens 200 Zeichen, Passwort mindestens 12 Zeichen): ohne Sitzung. Legt den Benutzer mit E-Mail, Rolle und Organisation der Einladung an. Danach normal anmelden.
 - Kein E-Mail-Versand: Die Bauleitung kopiert den Link `/#einladung=<token>` und gibt ihn selbst weiter. Das Fragment geht nicht an den Server und steht in keinem Log.
 - Unbekannter, abgelaufener oder eingelöster Token, Sitzung einer anderen Organisation und bereits vergebene E-Mail liefern dieselbe Antwort (400, „Einladung ist nicht gültig“).
 - Die Rolle wird bei jeder Anfrage frisch aus der Datenbank gelesen. Zusätzlich erzwingt die Policy `einladung_nur_bauleitung` (Migration 0006) die Regel über `app.current_benutzer` (R-3.1). Für `benutzer` gibt es noch keine Rollen-Policy, dort trennt die Datenbank nur nach Organisation.
