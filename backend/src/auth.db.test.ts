@@ -1,8 +1,6 @@
 // Anmeldung und Mandantenkontext gegen die echte PostgreSQL (F-01, R-4.2).
 // Die App läuft als tagesbericht_app; Organisationen legt die Migrationsrolle an.
 import { randomBytes, randomUUID } from 'node:crypto';
-import secureSession from '@fastify/secure-session';
-import Fastify from 'fastify';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -12,6 +10,7 @@ import { parseEnv, postgresUrl } from './config.js';
 import { createDb, withOrg } from './db.js';
 import { hashPassword } from './password.js';
 import { benutzer, organisation } from './schema.js';
+import { cookieMit } from './test-cookie.js';
 
 const env = parseEnv(
   z.object({
@@ -89,23 +88,6 @@ function sitzungMit(cookie?: string) {
 
 function sessionCookie(res: Awaited<ReturnType<typeof login>>) {
   return res.cookies.find((c) => c.name === SESSION_COOKIE);
-}
-
-// Erzeugt ein gültig verschlüsseltes Cookie mit beliebigem Inhalt (Test hat den Schlüssel).
-async function cookieMit(data: { benutzerId: string; orgId: string }) {
-  const helper = Fastify();
-  await helper.register(secureSession, {
-    key: Buffer.from(sessionKey, 'hex'),
-    cookieName: SESSION_COOKIE,
-  });
-  helper.get('/', async (request) => {
-    request.session.set('benutzerId', data.benutzerId);
-    request.session.set('orgId', data.orgId);
-    return 'ok';
-  });
-  const res = await helper.inject({ method: 'GET', url: '/' });
-  await helper.close();
-  return sessionCookie(res)!.value;
 }
 
 beforeAll(async () => {
@@ -228,7 +210,7 @@ describe('Mandantenkontext aus der Sitzung', () => {
   });
 
   it('nutzt orgId der Sitzung: Benutzer A mit orgId B findet nichts (401)', async () => {
-    const cookie = await cookieMit({
+    const cookie = await cookieMit(sessionKey, {
       benutzerId: a.benutzerId,
       orgId: b.orgId,
     });
@@ -236,7 +218,7 @@ describe('Mandantenkontext aus der Sitzung', () => {
   });
 
   it('akzeptiert ein selbst verschlüsseltes Cookie mit passender orgId', async () => {
-    const cookie = await cookieMit({
+    const cookie = await cookieMit(sessionKey, {
       benutzerId: b.benutzerId,
       orgId: b.orgId,
     });
