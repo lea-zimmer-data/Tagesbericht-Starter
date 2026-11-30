@@ -19,6 +19,7 @@ const zeitpunkt = (name: string) => timestamp(name, { withTimezone: true });
 
 // Rollen nach Anforderung, Abschnitt 3.
 export const rolle = pgEnum('rolle', ['mitarbeiter', 'bauleitung']);
+export type Rolle = (typeof rolle.enumValues)[number];
 
 export const organisation = pgTable('organisation', {
   id: id(),

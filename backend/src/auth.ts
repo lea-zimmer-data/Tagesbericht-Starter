@@ -10,7 +10,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { withOrg, type Db, type Tx } from './db.js';
 import { hashPassword, verifyPassword } from './password.js';
-import { benutzer, organisation } from './schema.js';
+import { benutzer, organisation, type Rolle } from './schema.js';
 
 declare module '@fastify/secure-session' {
   interface SessionData {
@@ -22,7 +22,12 @@ declare module '@fastify/secure-session' {
 export interface Mandant {
   benutzerId: string;
   orgId: string;
-  /** Führt Datenbankarbeit mit app.current_org = orgId der Sitzung aus. */
+  /** Bei jeder Anfrage frisch aus der Datenbank, nicht aus dem Cookie. */
+  rolle: Rolle;
+  /**
+   * Führt Datenbankarbeit mit app.current_org und app.current_benutzer der
+   * Sitzung aus.
+   */
   run: <T>(work: (tx: Tx) => Promise<T>) => Promise<T>;
 }
 
@@ -154,13 +159,13 @@ function requireSession(db: Db) {
     if (!benutzerId || !orgId) {
       return reply.code(401).send(FEHLER_SITZUNG);
     }
-    const run: Mandant['run'] = (work) => withOrg(db, orgId, work);
+    const run: Mandant['run'] = (work) => withOrg(db, orgId, work, benutzerId);
 
     // Gelöschte oder deaktivierte Benutzer verlieren die Sitzung sofort.
     // RLS liefert nur Zeilen der Sitzungsorganisation.
     const [row] = await run((tx) =>
       tx
-        .select({ aktiv: benutzer.aktiv })
+        .select({ aktiv: benutzer.aktiv, rolle: benutzer.rolle })
         .from(benutzer)
         .where(eq(benutzer.id, benutzerId)),
     );
@@ -168,6 +173,6 @@ function requireSession(db: Db) {
       request.session.delete();
       return reply.code(401).send(FEHLER_SITZUNG);
     }
-    request.mandant = { benutzerId, orgId, run };
+    request.mandant = { benutzerId, orgId, rolle: row.rolle, run };
   };
 }
