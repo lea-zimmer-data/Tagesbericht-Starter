@@ -50,7 +50,9 @@ Ohne Codespaces (Devcontainer lokal, aber ohne automatisches Setup): einmal `bas
 | `.github/`                             | CI-Workflow und Dependabot-Konfiguration               |
 | `.devcontainer/`, `docker-compose.yml` | Entwicklungsumgebung mit PostgreSQL                    |
 
-## Datenbankrollen und Mandantentrennung
+## Mandantentrennung
+
+### Datenbankrollen
 
 | Rolle                    | Zweck                                              | Rechte                                                                                                                                                                                                                                                                                     |
 | ------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -59,10 +61,33 @@ Ohne Codespaces (Devcontainer lokal, aber ohne automatisches Setup): einmal `bas
 | `tagesbericht_app`       | einzige Rolle der Anwendung (`DATABASE_URL`)       | kein Superuser, kein BYPASSRLS; `SELECT`, `INSERT`, `UPDATE` auf `benutzer`; `SELECT`, `INSERT` (nur Bauleitung) und `UPDATE` nur von `eingeloest_am` auf `einladung`; kein `DELETE`; nur `SELECT` auf `organisation`; `EXECUTE` auf `anmeldung_benutzer()` und `einladung_organisation()` |
 | `tagesbericht_anmeldung` | Eigentümerin der beiden Suchfunktionen, ohne Login | `SELECT` auf die Spalten `id`, `org_id`, `email`, `passwort_hash`, `aktiv` von `benutzer` sowie `org_id`, `token_hash` von `einladung`, eigene Policies nur für diese Rolle                                                                                                                |
 
+### Mandantenkontext `app.current_org`
+
 - Die Policies prüfen `org_id` gegen `current_setting('app.current_org')`. Ohne Kontext liefert jede Abfrage keine Zeilen.
 - Den Kontext setzt `withOrg(db, orgId, work)` aus `backend/src/db.ts` per `set_config(..., true)` nur für eine Transaktion, damit keine Verbindung aus dem Pool ihn weiterträgt.
 - `organisation`: Policy `id = app.current_org`, nur `SELECT` für die Anwendung. RLS ist aktiv, aber ohne `FORCE`, damit die Eigentümerin Organisationen anlegen kann.
 - Nichts wird physisch gelöscht (R-5.5): Benutzer werden über `aktiv` deaktiviert.
+
+### Isolationstest (R-4.3)
+
+```bash
+npm run test:isolation -w backend
+```
+
+`backend/src/isolation.db.test.ts` braucht eine migrierte Datenbank (Schritt 4 oben) und legt eigene Testorganisationen an. Mit der Sitzung von Organisation A greift der Test je Route auf Daten von B zu. Danach prüft er: keine Werte von B in der Antwort, Bestand von B unverändert, Positivkontrolle gelingt. Er läuft auch in `npm test` und in der CI.
+
+- Erwartet wird 404 oder 403. Abweichungen: Einlösen liefert 400, damit die Antwort nicht verrät, dass es den Token in einer anderen Organisation gibt. Ein Cookie mit Benutzer und Organisation aus verschiedenen Mandanten liefert 401. `GET /api/sitzung` und `POST /api/einladungen` adressieren keinen Datensatz und ignorieren fremde IDs.
+- Grenze: Es gibt noch keine Route mit Datensatz-ID und keine zum Löschen. Lesen, Ändern und Löschen fremder Zeilen prüft bis dahin `backend/src/mandant.db.test.ts` auf Datenbankebene.
+
+### Neue Route eintragen
+
+Ein Sicherungsnetz im selben Test liest alle registrierten Fastify-Routen aus und schlägt fehl, wenn eine nicht eingetragen ist.
+
+1. Route innerhalb von `buildApp()` registrieren, geschützte Routen im Bereich mit `requireSession`. Außerhalb sieht das Sicherungsnetz sie nicht.
+2. In `isolationsfaelle` einen Eintrag `'METHODE /pfad'` anlegen: `angriff` (Sitzung A, Daten von B, erwartet 404 oder 403) und `kontrolle` (derselbe Aufruf gelingt der berechtigten Organisation). Andere Statuscodes am Fall begründen.
+3. Nur wenn die Route keine Daten einer Organisation berührt: in `ohneMandantenbezug` mit Begründung eintragen.
+4. Zu jeder `GET`-Route legt Fastify eine `HEAD`-Route an; auch sie braucht einen Eintrag.
+5. Neue fachliche Tabellen in `bestand()` ergänzen, damit Änderungen an B auffallen, und neue Kennungen in `erwarteKeineDatenVonB()`.
 
 ## Anmeldung und Sitzung
 
@@ -90,7 +115,7 @@ Ohne Codespaces (Devcontainer lokal, aber ohne automatisches Setup): einmal `bas
 
 - `npm run lint` (ESLint und Prettier), `npm test` (Vitest). Die Datenbanktests (`backend/src/*.db.test.ts`) brauchen eine migrierte Datenbank und laufen gegen die echte PostgreSQL.
 - Pre-Commit-Hook: prüft vor jedem Commit die gestagten Änderungen mit gitleaks auf Zugangsdaten und führt Lint aus. Er wird durch `scripts/setup-dev.sh` aktiviert (`git config core.hooksPath .githooks`). Der Hook wird nicht umgangen.
-- GitHub Actions (`.github/workflows/ci.yml`): bei Push auf `main` und bei Pull Requests Lint, Einrichtung der Rollen, Migration gegen PostgreSQL mit pgvector, Tests und gitleaks über die gesamte Historie.
+- GitHub Actions (`.github/workflows/ci.yml`): bei Push auf `main` und bei Pull Requests Lint, Einrichtung der Rollen, Migration gegen PostgreSQL mit pgvector, Mandanten-Isolationstest je Route, Tests und gitleaks über die gesamte Historie.
 - Dependabot meldet wöchentlich Updates für npm und GitHub Actions.
 
 ## Secrets

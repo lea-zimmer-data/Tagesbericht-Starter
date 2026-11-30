@@ -46,6 +46,8 @@ jobs:
         run: npm run db:rollen -w backend
       - name: Migration gegen pgvector-Dienst
         run: npm run db:migrate -w backend
+      - name: Mandanten-Isolationstest (R-4.3)
+        run: npm run test:isolation -w backend
       - name: Tests (mit Datenbanktests)
         run: npm test
       - name: gitleaks (CLI, ohne Lizenzschlüssel)
