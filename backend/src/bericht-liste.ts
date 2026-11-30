@@ -1,6 +1,6 @@
 // Berichtsübersicht mit Filtern (F-09). Wer welche Berichte sieht, entscheidet
 // allein die RLS: Mitarbeiter eigene, Bauleitung alle der Organisation.
-import { and, asc, desc, eq, exists, gte, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { darstellbaresDatum } from './bericht-eingabe.js';
 import type { Tx } from './db.js';
@@ -88,20 +88,15 @@ export async function ladeListe(
         von ? gte(tagesbericht.berichtsdatum, von) : undefined,
         bis ? lte(tagesbericht.berichtsdatum, bis) : undefined,
         status ? eq(tagesbericht.status, status) : undefined,
-        // Person mit mindestens einer nicht entfernten Stundenzeile.
+        // Person mit mindestens einer nicht entfernten Stundenzeile. ARRAY(...)
+        // statt EXISTS: PostgreSQL wertet die Unterabfrage genau einmal aus. Mit
+        // EXISTS prüft es bei veralteter Statistik (etwa nach einem Import) je
+        // Bericht alle Stundenzeilen, bei 5.000 Berichten über 10 Sekunden.
         mitarbeiterId
-          ? exists(
-              tx
-                .select({ eins: sql`1` })
-                .from(berichtStundeAktiv)
-                .where(
-                  and(
-                    eq(berichtStundeAktiv.orgId, tagesbericht.orgId),
-                    eq(berichtStundeAktiv.tagesberichtId, tagesbericht.id),
-                    eq(berichtStundeAktiv.mitarbeiterId, mitarbeiterId),
-                  ),
-                ),
-            )
+          ? sql`${tagesbericht.id} = any(array(${tx
+              .select({ id: berichtStundeAktiv.tagesberichtId })
+              .from(berichtStundeAktiv)
+              .where(eq(berichtStundeAktiv.mitarbeiterId, mitarbeiterId))}))`
           : undefined,
         nach
           ? sql`(${tagesbericht.berichtsdatum}, ${tagesbericht.id}) < (${nach.datum}::date, ${nach.id}::uuid)`
