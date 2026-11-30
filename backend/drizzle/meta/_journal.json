@@ -57,6 +57,13 @@
       "when": 1796044077444,
       "tag": "0007_bericht_tabellen",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796044121489,
+      "tag": "0008_bericht_rls",
+      "breakpoints": true
     }
   ]
 }
