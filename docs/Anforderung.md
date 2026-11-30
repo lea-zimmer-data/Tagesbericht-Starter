@@ -1,25 +1,27 @@
 # Bau-Structura — Anforderung Machbarkeitsnachweis „Digitaler Tagesbericht"
 
-Version 1.2 · Stand: 30.11.2026 · Bauvorgabe für den Machbarkeitsnachweis Grundlage ist Version 1.0 vom 02.08.2026. Diese Fassung ist für das öffentliche Repo bereinigt: ohne Kosten-, Rechts- und Vertriebsplanung. Änderung vom 17.11.2026: KI-Anbieter Mistral statt Azure OpenAI. Änderung vom 30.11.2026 (Version 1.2): Behinderungsnachweis F-16 mit Tabelle bericht_behinderung ergänzt; F-04: Pflege in der Oberfläche zurückgestellt.
+Version 1.3 · Stand: 30.11.2026 · Bauvorgabe für den Machbarkeitsnachweis. Grundlage ist Version 1.0 vom 02.08.2026. Diese Fassung ist für das öffentliche Repo bereinigt: ohne Kosten-, Rechts- und Vertriebsplanung.
+
+Änderungen: 17.11.2026 KI-Anbieter Mistral statt Azure OpenAI. 30.11.2026 (1.2) Behinderungsnachweis F-16, Pflege zu F-04 zurückgestellt. 30.11.2026 (1.3) Zweck als Referenzdemo; Gestaltung F-17 neu; F-16 mit Diagramm; F-03, F-11, F-12 und Hash-Kette zurückgestellt; Reihenfolge in Abschnitt 10 neu.
 
 ## 0. Zweck und Abweichungen gegenüber v1.0
 
-Das Projekt ist ein Machbarkeitsnachweis, kein Produkt und kein Angebot. Es zeigt, wie ein mandantenfähiger digitaler Tagesbericht mit Berechtigungen, KI-Suche und manipulationssicherer Dokumentation aufgebaut werden kann. Es gibt keine Preise, keine Testphase, keine Registrierung für Fremde und ausschließlich erfundene Demo-Daten.
+Das Projekt ist ein Machbarkeitsnachweis und eine Referenzdemo, kein fertiges Produkt. Es zeigt, wie ein digitaler Ablauf von der Eingabe auf der Baustelle bis zur Auswertung gebaut werden kann: Tagesbericht mit Berechtigungen, Behinderungsübersicht und KI-Suche. Die Demo soll für Außenstehende ohne technische Erklärung verständlich sein. Es gibt keine Preise, keine Testphase, keine Registrierung für Fremde und ausschließlich erfundene Demo-Daten. Angebote, Preise und Kundennamen gehören nicht ins Repo.
 
 Was sich gegenüber v1.0 ändert:
 
-| Thema | v1.0 | v1.1 |
+| Thema | v1.0 | ab v1.1, Stand v1.3 |
 |---|---|---|
-| Reihenfolge | Offline-Kern früh (AP-04) | Mandanten und Tagesbericht → KI-Suche → Hash-Kette. Offline zuletzt und optional |
+| Reihenfolge | Offline-Kern früh (AP-04) | Mandanten und Tagesbericht → Behinderungsübersicht → Gestaltung → KI-Suche (Abschnitt 10). Hash-Kette zurückgestellt, Offline zuletzt und optional |
 | KI | Anti-Scope | KI-Suche (RAG) ist im Umfang (F-15). Weitere KI-Funktionen bleiben ausgeschlossen |
-| Zurückgestellt | — | Fotos (F-06), Unterschrift (F-07), PDF (F-08), Exporte (F-10, F-14) |
+| Zurückgestellt | — | Fotos (F-06), Unterschrift (F-07), PDF (F-08), Exporte (F-10, F-14), Projektpflege (F-03), Stornieren (F-11), Hash-Kette (F-12) |
 | Entfällt | — | Testphase, Plan, Abrechnung (F-13), Betreiber-Oberfläche, Landingpage, Marketing |
 | Hosting | EU-Server mit Docker Compose | Lokal und im Codespace mit Docker Compose. KI (Embeddings und Sprachmodell) über die Mistral-API (La Plateforme, EU-Verarbeitung), Experiment-Tarif |
-| Arbeitspakete | AP-01 bis AP-12 | AP-A bis AP-G (Abschnitt 8) |
+| Arbeitspakete | AP-01 bis AP-12 | AP-A bis AP-H (Abschnitt 10) |
 
-Unverändert gelten: Mandantentrennung, Row Level Security, Datenmodell, Statuslogik und Hash-Kette.
+Unverändert gelten: Mandantentrennung, Row Level Security, Datenmodell und die Sperre freigegebener Berichte. Die Hash-Kette ist ab 1.3 zurückgestellt.
 
-Sprachregel: Die Hash-Kette wird als „Manipulationserkennung" beschrieben. Aussagen wie „gerichtsfest", „rechtssicher" oder Compliance-Siegel kommen im Repo und in der Demo nicht vor.
+Sprachregel: Solange die Hash-Kette nicht gebaut ist, wird nicht mit „Manipulationserkennung" geworben; zulässig ist „nach der Freigabe in der Anwendung nicht mehr änderbar". Aussagen wie „gerichtsfest", „rechtssicher" oder Compliance-Siegel kommen im Repo und in der Demo nicht vor.
 
 ## 1. Produktentscheidung
 
@@ -29,7 +31,7 @@ Ein Tagesbericht ist:
 
 > Ein Mitarbeiter erfasst am Ende des Arbeitstages, was geleistet wurde: Stunden pro Person, eingesetzte Geräte, verbautes Material, Wetter, Vorkommnisse. Nach der Freigabe wird der Bericht eingefroren und ist nicht mehr änderbar.
 
-Warum genau das: Der Tagesbericht ist ein append-only Dokument, das dem Erfasser gehört. Er bietet klare Mandanten- und Rollenregeln, eine natürliche Grundlage für Manipulationserkennung (Hash-Kette) und gut durchsuchbare Texte (Vorkommnisse, Bemerkungen) für die KI-Suche.
+Warum genau das: Der Tagesbericht ist ein append-only Dokument, das dem Erfasser gehört. Er bietet klare Mandanten- und Rollenregeln, strukturierte Behinderungen für die Auswertung und gut durchsuchbare Texte für die KI-Suche. Eine Hash-Kette kann später darauf aufbauen.
 
 ## 2. Nicht im Umfang
 
@@ -52,10 +54,12 @@ Zwei Rollen, Rolle je Organisation. Eine Betreiberrolle gibt es im Machbarkeitsn
 
 | Rolle | Rechte |
 |---|---|
-| Mitarbeiter | Eigene Tagesberichte anlegen und bis zur Freigabe bearbeiten. Sieht nur eigene Berichte und die ihm zugewiesenen Projekte |
-| Bauleitung | Alles vom Mitarbeiter, alle Berichte der Organisation lesen, Projekte und Stammdaten pflegen, Nutzer einladen, Berichte stornieren (nicht löschen) |
+| Mitarbeiter | Eigene Tagesberichte anlegen und bis zur Freigabe bearbeiten. Sieht nur eigene Berichte und die Projekte seiner Organisation (Zuordnung zu Projekten zurückgestellt) |
+| Bauleitung | Alles vom Mitarbeiter, alle Berichte der Organisation lesen, Nutzer einladen. Pflege von Projekten und Stammdaten in der Oberfläche sowie Stornieren sind zurückgestellt |
 
 R-3.1 (MUSS): Jede Berechtigung wird auf Datenbankebene über Row Level Security erzwungen, nicht nur in der Anwendungslogik. Ein Fehler im Frontend darf niemals fremde Mandantendaten freigeben.
+
+Bekannte Lücke zu R-3.1: Für benutzer gibt es noch keine Rollen-Policy; dort trennt die Datenbank nur nach Organisation. Die Regel bleibt gültig.
 
 ## 4. Mandantenfähigkeit — nicht verhandelbar
 
@@ -107,9 +111,9 @@ Zurückgestellt (Fotos und Unterschrift): bericht_foto, unterschrift.
 
 R-5.1 (MUSS): tagesbericht.status kennt genau entwurf → freigegeben → storniert. Ein Wechsel zurück aus freigegeben ist unmöglich. Korrekturen erfolgen über einen neuen Bericht mit Referenz auf den stornierten.
 
-R-5.2 (MUSS): Beim Übergang nach freigegeben wird der vollständige Bericht kanonisch serialisiert und mit SHA-256 gehasht. hash_prev verweist auf den Hash des vorherigen freigegebenen Berichts derselben Organisation. Eine nachträgliche Änderung invalidiert alle folgenden Berichte.
+R-5.2 (zurückgestellt; MUSS, sobald AP-E gebaut wird): Beim Übergang nach freigegeben wird der vollständige Bericht kanonisch serialisiert und mit SHA-256 gehasht. hash_prev verweist auf den Hash des vorherigen freigegebenen Berichts derselben Organisation. Eine nachträgliche Änderung invalidiert alle folgenden Berichte.
 
-R-5.3 (MUSS): Eine Prüffunktion verifiziert die Hash-Kette einer Organisation vollständig und benennt den ersten abweichenden Bericht. Das Ergebnis wird in der App angezeigt; ein PDF-Protokoll ist zurückgestellt.
+R-5.3 (zurückgestellt; MUSS, sobald AP-E gebaut wird): Eine Prüffunktion verifiziert die Hash-Kette einer Organisation vollständig und benennt den ersten abweichenden Bericht. Das Ergebnis wird in der App angezeigt; ein PDF-Protokoll ist zurückgestellt.
 
 R-5.5 (MUSS): Nichts wird physisch gelöscht. Archivieren statt löschen.
 
@@ -131,7 +135,9 @@ Organisationen und Benutzer für die Demo werden per Skript angelegt. Anmeldung 
 
 Bauleitung lädt ein; Einladung ist 7 Tage gültig und einmalig einlösbar. Abnahme: Ein zweites Einlösen desselben Tokens schlägt fehl, ebenso ein abgelaufenes. Der Eingeladene gehört zur selben org_id.
 
-### F-03 · Projekt anlegen und verwalten — M
+### F-03 · Projekt anlegen und verwalten — Z
+
+Projekte kommen bis auf Weiteres aus dem Seed.
 
 Nummer, Name, Auftraggeber, Adresse, Zeitraum. Archivieren statt löschen. Abnahme: Archivierte Projekte erscheinen nicht in der Auswahl für neue Berichte, ihre Altberichte bleiben abrufbar.
 
@@ -155,11 +161,11 @@ Liste mit Filter nach Projekt, Zeitraum, Mitarbeiter, Status. Abnahme: Filterkom
 
 ### F-10 · Export für Lohn und Abrechnung — Z
 
-### F-11 · Stornieren und Korrigieren — S
+### F-11 · Stornieren und Korrigieren — Z
 
-Bauleitung storniert einen freigegebenen Bericht mit Pflichtbegründung und legt einen Korrekturbericht mit Verweis an. Abnahme: Der stornierte Bericht bleibt abrufbar und ist gekennzeichnet. Die Hash-Kette bleibt gültig.
+Bauleitung storniert einen freigegebenen Bericht mit Pflichtbegründung und legt einen Korrekturbericht mit Verweis an. Abnahme: Der stornierte Bericht bleibt abrufbar und ist gekennzeichnet. Mit AP-E gilt zusätzlich: Die Hash-Kette bleibt gültig.
 
-### F-12 · Integritätsprüfung — M
+### F-12 · Integritätsprüfung — Z
 
 Bauleitung startet die Prüfung der Hash-Kette. Abnahme: Eine direkt in der Datenbank manipulierte Zeile wird erkannt und benannt.
 
@@ -174,12 +180,23 @@ Frage in natürlicher Sprache, zum Beispiel „Welche Behinderungen gab es im Ok
 - Die Beispielfrage liefert eine korrekte Antwort mit Belegen.
 - Ein Nutzer aus Organisation A erhält nie Treffer aus Organisation B (automatischer Test).
 - Ein Evaluationsset mit 20 Fragen findet in mindestens 17 Fällen den richtigen Bericht.
-- Nach der Hash-Kette (AP-E) kennzeichnet die Antwort, ob ein Beleg geprüft ist.
+- Eine Eingabe, eine kurze Antwort mit Links zu den Berichten. Zahlen in der Antwort rechnet die Datenbank.
+- Falls die Hash-Kette (AP-E) gebaut wird, kennzeichnet die Antwort, ob ein Beleg geprüft ist.
 - Die KI-Anbindung liegt hinter einer eigenen Schnittstelle; ein Anbieterwechsel ändert nur deren Implementierung.
 
 ### F-16 · Behinderungsnachweis — M
 
-Behinderungen werden je Bericht mit Art, Ausfallstunden (Dauer der Unterbrechung), Anzahl betroffener Personen und Beschreibung erfasst; null bis mehrere Zeilen. Eine Auswertung listet sie je Baustelle und Zeitraum mit Datum, Art, Ausfallstunden, Personen, Personenstunden (Dauer × Personen), Beschreibung und Link zum Bericht, mit Summen je Art. Nur freigegebene Berichte zählen. Die Summen rechnet die Datenbank, nie das Sprachmodell. Abnahme: Die Summen stimmen mit einem nachgerechneten Testbestand überein; jede Zeile führt zum Originalbericht; keine Daten fremder Organisationen.
+Behinderungen werden je Bericht mit Art, Ausfallstunden (Dauer der Unterbrechung), Anzahl betroffener Personen und Beschreibung erfasst; null bis mehrere Zeilen. Eine Auswertung listet sie je Baustelle und Zeitraum mit Datum, Art, Ausfallstunden, Personen, Personenstunden (Dauer × Personen), Beschreibung und Link zum Bericht, mit Summen je Art und einem einfachen Diagramm der Ausfallstunden je Art. Nur freigegebene Berichte zählen. Die Summen rechnet die Datenbank, nie das Sprachmodell. Abnahme: Die Summen stimmen mit einem nachgerechneten Testbestand überein; jede Zeile führt zum Originalbericht; keine Daten fremder Organisationen.
+
+### F-17 · Verständliche Oberfläche — M
+
+Anmeldung, Liste, Erfassung, Berichtsansicht und Behinderungsübersicht sind einheitlich gestaltet. Die Arbeit steht oben, technische Angaben treten zurück. Abnahme:
+
+- Bei 360 px Breite ist nichts abgeschnitten und kein seitliches Scrollen nötig.
+- Listeneinträge zeigen Datum, Projekt, Erfasser, Stundensumme und ob es Behinderungen gab.
+- Alle Werte sind beschriftet (zum Beispiel Zuschlag, Menge, Einheit); leere Abschnitte sagen, dass nichts erfasst wurde.
+- NF-4 ist geprüft (48 × 48 px, Kontrast AA).
+- Eine fachfremde Person erfasst ohne Erklärung einen Bericht und findet ihn wieder.
 
 ## 8. Nicht-funktionale Anforderungen
 
@@ -217,12 +234,13 @@ Details und Termine stehen im Zeitplan. Reihenfolge ist bindend.
 
 | AP | Inhalt | Abnahme |
 |---|---|---|
-| AP-A | Fundament, Repo, Devcontainer, CI, Secret-Scan | App startet, CI grün, Pre-Commit-Hook blockiert erfundene Schlüssel |
-| AP-B | Organisation, Benutzer, Einladung, Rollen, Row Level Security | Isolationstest je Route grün (R-4.3) |
-| AP-C | Stammdaten, Tagesbericht, Filter, Demo-Daten | F-03 bis F-05, F-09 |
+| AP-A | Fundament, Repo, Devcontainer, CI, Secret-Scan (erledigt) | App startet, CI grün, Pre-Commit-Hook blockiert erfundene Schlüssel |
+| AP-B | Organisation, Benutzer, Einladung, Rollen, Row Level Security (erledigt) | Isolationstest je Route grün (R-4.3) |
+| AP-C | Tagesbericht, Filter, Demo-Daten, Behinderungsübersicht | F-05, F-09, F-16; F-04 ohne Pflege in der Oberfläche |
+| AP-H | Gestaltung und Demo-Ablauf | F-17; Demo in 5 Minuten vorführbar |
 | AP-D | KI-Suche (RAG) | F-15 |
-| AP-E | Hash-Kette und Prüffunktion | F-12 |
-| AP-F | Demo-Paket: README, Architektur, Screencast, Demo-Skript | Fremde Person startet die Demo in unter 15 Minuten |
+| AP-F | Demo-Paket: README, Architektur, Screencast | Fremde Person startet die Demo in unter 15 Minuten |
+| AP-E | Hash-Kette und Prüffunktion (zurückgestellt) | F-12 |
 | AP-G | Offline-Fähigkeit (optional) | Flugmodus-Test grün |
 
 Offene Fragen und Erweiterungen (zum Beispiel Fotos, Unterschrift, PDF) werden am 23.01.2027 neu bewertet. Neuer Umfang kommt nur gegen gleich großen gestrichenen Umfang hinein.
