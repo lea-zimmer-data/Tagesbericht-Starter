@@ -1,0 +1,292 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  alsBody,
+  ausBericht,
+  berichtHash,
+  berichtIdAusHash,
+  gemerkterEntwurf,
+  heute,
+  ladeAuswahl,
+  leeresFormular,
+  merkeEntwurf,
+  mitAenderung,
+  mitBehinderung,
+  mitGeraet,
+  mitMaterial,
+  mitStunde,
+  ohneZeile,
+  speichere,
+  speichereUndGibFrei,
+  uuidv7,
+  zahl,
+  type Bericht,
+} from './bericht-logik';
+
+const bericht: Bericht = {
+  id: '019a0000-0000-7000-8000-000000000001',
+  status: 'entwurf',
+  eigener: true,
+  erfasstVon: 'Jonas Kerber',
+  freigegebenAm: null,
+  projektId: 'p1',
+  projekt: { nummer: 'M-1', name: 'Haus A', waehlbar: true },
+  berichtsdatum: '2026-11-30',
+  wetterText: 'Regen',
+  temperaturC: -2.5,
+  bemerkung: null,
+  vorkommnisse: 'Besuch',
+  stunden: [
+    {
+      id: 's1',
+      mitarbeiterId: 'm1',
+      mitarbeiterName: 'Mira',
+      waehlbar: false,
+      taetigkeit: 'Schalung',
+      stunden: 7.5,
+      zuschlagArt: null,
+    },
+  ],
+  geraete: [
+    { id: 'g1', geraetId: 'x', geraetName: 'Kran', waehlbar: true, stunden: 2 },
+  ],
+  material: [{ id: 'a1', bezeichnung: 'Beton', menge: 3.5, einheit: 'm3' }],
+  behinderungen: [
+    {
+      id: 'b1',
+      art: 'wetter',
+      ausfallstunden: 1.5,
+      betroffenePersonen: 4,
+      beschreibung: 'Starkregen',
+    },
+  ],
+};
+
+/** Antworten der Reihe nach; eine Error-Instanz wird geworfen. */
+function folge(...antworten: ([number, unknown] | Error)[]) {
+  const rest = [...antworten];
+  return vi.fn(async () => {
+    const a = rest.shift();
+    if (!a) throw new Error('zu viele Aufrufe');
+    if (a instanceof Error) throw a;
+    return { ok: a[0] < 300, status: a[0], json: async () => a[1] };
+  }) as unknown as typeof fetch;
+}
+
+const aufrufe = (fetchFn: typeof fetch) =>
+  vi
+    .mocked(fetchFn)
+    .mock.calls.map(([url, init]) => `${init?.method ?? 'GET'} ${String(url)}`);
+
+describe('uuidv7', () => {
+  it('ist Version 7, trägt die Zeit und ist eindeutig', () => {
+    const v7 =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    const ids = Array.from({ length: 500 }, () => uuidv7());
+    for (const id of ids) expect(id).toMatch(v7);
+    expect(new Set(ids).size).toBe(500);
+    // Beispiel aus RFC 9562, Anhang A.6.
+    expect(uuidv7(0x017f22e279b0).slice(0, 15)).toBe('017f22e2-79b0-7');
+  });
+});
+
+describe('Eingaben', () => {
+  it('liest Zahlen mit Komma und Punkt, lässt Unlesbares stehen', () => {
+    expect(zahl('7,5')).toBe(7.5);
+    expect(zahl(' 7.5 ')).toBe(7.5);
+    expect(zahl('-3')).toBe(-3);
+    expect(zahl(' ')).toBeNull();
+    for (const t of ['acht', '1,2,3', '7h', '1e3', '0x10']) {
+      expect(zahl(t)).toBe(t);
+    }
+  });
+
+  it('nimmt das Datum in Ortszeit', () => {
+    expect(heute(new Date(2026, 10, 30, 0, 30))).toBe('2026-11-30');
+    expect(leeresFormular().berichtsdatum).toBe(heute());
+  });
+
+  it('übernimmt Werte der letzten Zeile, die erste ist leer', () => {
+    let f = mitStunde(leeresFormular(), { id: 'm1', name: 'Mira' });
+    expect(f.stunden[0]).toMatchObject({ taetigkeit: '', stunden: '' });
+    f = mitAenderung(f, 'stunden', f.stunden[0]!.id, {
+      taetigkeit: 'Schalung',
+      stunden: '8',
+    });
+    for (let i = 0; i < 4; i++) f = mitStunde(f, { id: 'm2', name: 'Emil' });
+    expect(f.stunden).toHaveLength(5);
+    for (const z of f.stunden) {
+      expect(z).toMatchObject({ taetigkeit: 'Schalung', stunden: '8' });
+    }
+    expect(new Set(f.stunden.map((z) => z.id)).size).toBe(5);
+  });
+
+  it('meldet entfernte Zeilen ausdrücklich', () => {
+    let f = mitMaterial(
+      mitGeraet(leeresFormular(), { id: 'g', bezeichnung: 'Kran' }),
+    );
+    const id = f.material[0]!.id;
+    f = ohneZeile(f, 'material', id);
+    expect(f.material).toEqual([]);
+    expect(alsBody(f).entfernt).toEqual([id]);
+    expect(f.geraete).toHaveLength(1);
+  });
+
+  it('beginnt ohne Behinderung', () => {
+    expect(leeresFormular().behinderungen).toEqual([]);
+    expect(mitBehinderung(leeresFormular()).behinderungen).toHaveLength(1);
+  });
+
+  it('wandelt den Bericht ins Formular und zurück', () => {
+    const f = ausBericht(bericht);
+    expect(f.temperaturC).toBe('-2,5');
+    expect(f.stunden[0]).toMatchObject({ stunden: '7,5', waehlbar: false });
+    const body = alsBody(f);
+    expect(body).toMatchObject({
+      projektId: 'p1',
+      temperaturC: -2.5,
+      stunden: [{ id: 's1', mitarbeiterId: 'm1', stunden: 7.5 }],
+      geraete: [{ id: 'g1', geraetId: 'x', stunden: 2 }],
+      material: bericht.material,
+      behinderungen: bericht.behinderungen,
+      entfernt: [],
+    });
+  });
+
+  it('behält ein archiviertes Projekt sichtbar', () => {
+    const f = ausBericht({
+      ...bericht,
+      projekt: { ...bericht.projekt, waehlbar: false },
+    });
+    expect(f.altesProjekt).toEqual({ id: 'p1', name: 'M-1 Haus A' });
+  });
+});
+
+describe('Aufrufe', () => {
+  const f = ausBericht(bericht);
+
+  it('sendet beim Wiederholen dieselben IDs', async () => {
+    const fetchFn = folge(new Error('netz'), [200, bericht]);
+    expect((await speichere(f, fetchFn)).ok).toBe(false);
+    expect((await speichere(f, fetchFn)).ok).toBe(true);
+    const [eins, zwei] = vi.mocked(fetchFn).mock.calls;
+    expect(eins![0]).toBe(zwei![0]);
+    expect(eins![1]!.body).toBe(zwei![1]!.body);
+    expect(aufrufe(fetchFn)[0]).toBe(`PUT /api/berichte/${bericht.id}`);
+  });
+
+  it.each([
+    ['Netz', new Error('netz'), /Eingaben sind noch da/],
+    ['Sitzung', [401, {}], /Sitzung abgelaufen/],
+    ['ohne Text', [500, {}], /erneut versuchen/],
+    ['Meldung', [404, { fehler: 'Bericht nicht gefunden' }], /nicht gefunden/],
+  ] as [string, [number, unknown] | Error, RegExp][])(
+    'Fehler (%s) kommen als Ergebnis, das Formular bleibt unverändert',
+    async (_, antwort, text) => {
+      const vorher = structuredClone(f);
+      const r = await speichere(f, folge(antwort));
+      expect(r).toMatchObject({
+        ok: false,
+        fehler: expect.stringMatching(text),
+      });
+      expect(f).toEqual(vorher);
+    },
+  );
+
+  it('zeigt alle Feldfehler, jeden einmal', async () => {
+    const r = await speichere(
+      f,
+      folge([
+        400,
+        {
+          fehler: 'a',
+          felder: [{ meldung: 'a' }, { meldung: 'b' }, { meldung: 'a' }],
+        },
+      ]),
+    );
+    expect(r).toEqual({ ok: false, status: 400, fehler: 'a\nb' });
+  });
+
+  it('speichert vor der Freigabe; ohne Speichern keine Freigabe', async () => {
+    const frei = { ...bericht, status: 'freigegeben' };
+    const gut = folge([200, bericht], [200, frei]);
+    expect((await speichereUndGibFrei(f, gut)).ergebnis).toEqual({
+      ok: true,
+      daten: frei,
+    });
+    expect(aufrufe(gut)).toEqual([
+      `PUT /api/berichte/${bericht.id}`,
+      `POST /api/berichte/${bericht.id}/freigabe`,
+    ]);
+
+    const schlecht = folge([400, { fehler: 'x' }]);
+    const r = await speichereUndGibFrei(f, schlecht);
+    expect(r.ergebnis.ok).toBe(false);
+    expect(aufrufe(schlecht)).toHaveLength(1);
+  });
+
+  it('merkt sich den gespeicherten Stand, wenn nur die Freigabe scheitert', async () => {
+    const r = await speichereUndGibFrei(
+      f,
+      folge([200, bericht], [400, { fehler: 'Projekt ist nicht wählbar' }]),
+    );
+    expect(r.ergebnis).toMatchObject({ ok: false, status: 400 });
+    expect(r.gespeichert).toEqual(bericht);
+  });
+
+  it('409 nach verlorener Antwort: lädt den freigegebenen Stand', async () => {
+    const frei = { ...bericht, status: 'freigegeben' };
+    const r = await speichereUndGibFrei(
+      f,
+      folge([409, { fehler: 'gesperrt' }], [200, frei]),
+    );
+    expect(r.ergebnis).toEqual({ ok: true, daten: frei });
+    const ohne = await speichereUndGibFrei(
+      f,
+      folge([409, { fehler: 'gesperrt' }], new Error('netz')),
+    );
+    expect(ohne.ergebnis).toMatchObject({ ok: false, fehler: 'gesperrt' });
+  });
+
+  it('409 mit anderem freigegebenem Inhalt bleibt ein Fehler', async () => {
+    const anders = { ...bericht, status: 'freigegeben', bemerkung: 'anders' };
+    const r = await speichereUndGibFrei(
+      f,
+      folge([409, { fehler: 'gesperrt' }], [200, anders]),
+    );
+    expect(r.ergebnis).toMatchObject({ ok: false, status: 409 });
+  });
+
+  it('lädt die Auswahl', async () => {
+    const auswahl = { projekte: [], mitarbeiter: [], geraete: [] };
+    expect(await ladeAuswahl(folge([200, auswahl]))).toEqual({
+      ok: true,
+      daten: auswahl,
+    });
+  });
+});
+
+describe('Wiederfinden', () => {
+  it('trägt die ID in der Adresse', () => {
+    expect(berichtIdAusHash(berichtHash('abc'))).toBe('abc');
+    for (const hash of ['', '#', '#bericht=', '#einladung=abc']) {
+      expect(berichtIdAusHash(hash)).toBeNull();
+    }
+  });
+
+  it('merkt sich die ID und läuft ohne localStorage weiter', () => {
+    const werte = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => werte.get(k) ?? null,
+      setItem: (k: string, v: string) => werte.set(k, v),
+      removeItem: (k: string) => werte.delete(k),
+    });
+    merkeEntwurf('abc');
+    expect(gemerkterEntwurf()).toBe('abc');
+    merkeEntwurf(null);
+    expect(gemerkterEntwurf()).toBeNull();
+    vi.stubGlobal('localStorage', undefined);
+    expect(() => merkeEntwurf('abc')).not.toThrow();
+    expect(gemerkterEntwurf()).toBeNull();
+    vi.unstubAllGlobals();
+  });
+});

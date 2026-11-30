@@ -1,0 +1,511 @@
+// Logik zum Erfassen eines Tagesberichts, ohne React: IDs, Formularzustand,
+// Aufrufe. Geprüft wird die Eingabe im Backend; hier steht keine zweite Fassung
+// der Regeln.
+
+export interface Auswahl {
+  projekte: { id: string; nummer: string; name: string }[];
+  mitarbeiter: { id: string; name: string }[];
+  geraete: { id: string; kennung: string; bezeichnung: string }[];
+}
+
+export const behinderungArten = {
+  wetter: 'Wetter',
+  leitungsfund: 'Leitungsfund',
+  lieferung: 'Lieferung',
+  genehmigung: 'Genehmigung',
+  sonstiges: 'Sonstiges',
+} as const;
+export type BehinderungArt = keyof typeof behinderungArten;
+
+/** Antwort des Backends. */
+export interface Bericht {
+  id: string;
+  status: 'entwurf' | 'freigegeben' | 'storniert';
+  eigener: boolean;
+  erfasstVon: string;
+  freigegebenAm: string | null;
+  projektId: string;
+  projekt: { nummer: string; name: string; waehlbar: boolean };
+  berichtsdatum: string;
+  wetterText: string | null;
+  temperaturC: number | null;
+  bemerkung: string | null;
+  vorkommnisse: string | null;
+  stunden: {
+    id: string;
+    mitarbeiterId: string;
+    mitarbeiterName: string;
+    waehlbar: boolean;
+    taetigkeit: string;
+    stunden: number;
+    zuschlagArt: string | null;
+  }[];
+  geraete: {
+    id: string;
+    geraetId: string;
+    geraetName: string;
+    waehlbar: boolean;
+    stunden: number;
+  }[];
+  material: {
+    id: string;
+    bezeichnung: string;
+    menge: number;
+    einheit: string;
+  }[];
+  behinderungen: {
+    id: string;
+    art: BehinderungArt;
+    ausfallstunden: number;
+    betroffenePersonen: number;
+    beschreibung: string;
+  }[];
+}
+
+// Formularzustand: Zahlen bleiben Text, damit Getipptes nie verloren geht.
+export interface StundenZeile {
+  id: string;
+  mitarbeiterId: string;
+  name: string;
+  waehlbar: boolean;
+  taetigkeit: string;
+  stunden: string;
+  zuschlagArt: string;
+}
+export interface GeraetZeile {
+  id: string;
+  geraetId: string;
+  name: string;
+  waehlbar: boolean;
+  stunden: string;
+}
+export interface MaterialZeile {
+  id: string;
+  bezeichnung: string;
+  menge: string;
+  einheit: string;
+}
+export interface BehinderungZeile {
+  id: string;
+  art: BehinderungArt | '';
+  ausfallstunden: string;
+  betroffenePersonen: string;
+  beschreibung: string;
+}
+
+export interface Formular {
+  id: string;
+  projektId: string;
+  /** Nur gesetzt, wenn das Projekt nicht mehr zur Auswahl steht. */
+  altesProjekt: { id: string; name: string } | null;
+  berichtsdatum: string;
+  wetterText: string;
+  temperaturC: string;
+  bemerkung: string;
+  vorkommnisse: string;
+  stunden: StundenZeile[];
+  geraete: GeraetZeile[];
+  material: MaterialZeile[];
+  behinderungen: BehinderungZeile[];
+  entfernt: string[];
+}
+
+export type ZeilenArt = 'stunden' | 'geraete' | 'material' | 'behinderungen';
+
+/**
+ * UUIDv7 (RFC 9562). Nicht crypto.randomUUID: Das liefert Version 4 und fehlt
+ * ohne HTTPS, etwa beim Test mit dem Smartphone im lokalen Netz.
+ */
+export function uuidv7(jetzt: number = Date.now()): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  let zeit = jetzt;
+  for (let i = 5; i >= 0; i--) {
+    bytes[i] = zeit % 256;
+    zeit = Math.floor(zeit / 256);
+  }
+  bytes[6] = (bytes[6]! & 0x0f) | 0x70;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(
+    '',
+  );
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join('-');
+}
+
+/** Heutiges Datum in Ortszeit. toISOString wäre nachts noch der Vortag. */
+export function heute(jetzt: Date = new Date()): string {
+  const zwei = (n: number) => String(n).padStart(2, '0');
+  return `${jetzt.getFullYear()}-${zwei(jetzt.getMonth() + 1)}-${zwei(jetzt.getDate())}`;
+}
+
+/** Text als Zahl, Komma erlaubt. Nicht lesbar: der Text selbst (Backend meldet). */
+export function zahl(text: string): number | string | null {
+  const t = text.trim().replace(',', '.');
+  if (!t) return null;
+  return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : text;
+}
+
+const alsText = (n: number | null) =>
+  n === null ? '' : String(n).replace('.', ',');
+
+export function leeresFormular(): Formular {
+  return {
+    id: uuidv7(),
+    projektId: '',
+    altesProjekt: null,
+    berichtsdatum: heute(),
+    wetterText: '',
+    temperaturC: '',
+    bemerkung: '',
+    vorkommnisse: '',
+    stunden: [],
+    geraete: [],
+    material: [],
+    behinderungen: [],
+    entfernt: [],
+  };
+}
+
+export function ausBericht(b: Bericht): Formular {
+  return {
+    id: b.id,
+    projektId: b.projektId,
+    altesProjekt: b.projekt.waehlbar
+      ? null
+      : { id: b.projektId, name: `${b.projekt.nummer} ${b.projekt.name}` },
+    berichtsdatum: b.berichtsdatum,
+    wetterText: b.wetterText ?? '',
+    temperaturC: alsText(b.temperaturC),
+    bemerkung: b.bemerkung ?? '',
+    vorkommnisse: b.vorkommnisse ?? '',
+    stunden: b.stunden.map((z) => ({
+      id: z.id,
+      mitarbeiterId: z.mitarbeiterId,
+      name: z.mitarbeiterName,
+      waehlbar: z.waehlbar,
+      taetigkeit: z.taetigkeit,
+      stunden: alsText(z.stunden),
+      zuschlagArt: z.zuschlagArt ?? '',
+    })),
+    geraete: b.geraete.map((z) => ({
+      id: z.id,
+      geraetId: z.geraetId,
+      name: z.geraetName,
+      waehlbar: z.waehlbar,
+      stunden: alsText(z.stunden),
+    })),
+    material: b.material.map((z) => ({ ...z, menge: alsText(z.menge) })),
+    behinderungen: b.behinderungen.map((z) => ({
+      ...z,
+      ausfallstunden: alsText(z.ausfallstunden),
+      betroffenePersonen: String(z.betroffenePersonen),
+    })),
+    entfernt: [],
+  };
+}
+
+export function alsBody(f: Formular) {
+  return {
+    projektId: f.projektId,
+    berichtsdatum: f.berichtsdatum,
+    wetterText: f.wetterText,
+    temperaturC: zahl(f.temperaturC),
+    bemerkung: f.bemerkung,
+    vorkommnisse: f.vorkommnisse,
+    stunden: f.stunden.map((z) => ({
+      id: z.id,
+      mitarbeiterId: z.mitarbeiterId,
+      taetigkeit: z.taetigkeit,
+      stunden: zahl(z.stunden),
+      zuschlagArt: z.zuschlagArt,
+    })),
+    geraete: f.geraete.map((z) => ({
+      id: z.id,
+      geraetId: z.geraetId,
+      stunden: zahl(z.stunden),
+    })),
+    material: f.material.map((z) => ({ ...z, menge: zahl(z.menge) })),
+    behinderungen: f.behinderungen.map((z) => ({
+      ...z,
+      ausfallstunden: zahl(z.ausfallstunden),
+      betroffenePersonen: zahl(z.betroffenePersonen),
+    })),
+    entfernt: f.entfernt,
+  };
+}
+
+/** Übernimmt Tätigkeit, Stunden und Zuschlag der letzten Zeile. */
+export function mitStunde(
+  f: Formular,
+  m: { id: string; name: string },
+): Formular {
+  const letzte = f.stunden.at(-1);
+  return {
+    ...f,
+    stunden: [
+      ...f.stunden,
+      {
+        id: uuidv7(),
+        mitarbeiterId: m.id,
+        name: m.name,
+        waehlbar: true,
+        taetigkeit: letzte?.taetigkeit ?? '',
+        stunden: letzte?.stunden ?? '',
+        zuschlagArt: letzte?.zuschlagArt ?? '',
+      },
+    ],
+  };
+}
+
+export function mitGeraet(
+  f: Formular,
+  g: { id: string; bezeichnung: string },
+): Formular {
+  return {
+    ...f,
+    geraete: [
+      ...f.geraete,
+      {
+        id: uuidv7(),
+        geraetId: g.id,
+        name: g.bezeichnung,
+        waehlbar: true,
+        stunden: f.geraete.at(-1)?.stunden ?? '',
+      },
+    ],
+  };
+}
+
+export function mitMaterial(f: Formular): Formular {
+  return {
+    ...f,
+    material: [
+      ...f.material,
+      { id: uuidv7(), bezeichnung: '', menge: '', einheit: '' },
+    ],
+  };
+}
+
+export function mitBehinderung(f: Formular): Formular {
+  return {
+    ...f,
+    behinderungen: [
+      ...f.behinderungen,
+      {
+        id: uuidv7(),
+        art: '',
+        ausfallstunden: '',
+        betroffenePersonen: '',
+        beschreibung: '',
+      },
+    ],
+  };
+}
+
+/** Entfernte Zeilen meldet das Formular ausdrücklich; nie gespeicherte schaden nicht. */
+export function ohneZeile(f: Formular, art: ZeilenArt, id: string): Formular {
+  return {
+    ...f,
+    [art]: f[art].filter((z) => z.id !== id),
+    entfernt: [...f.entfernt, id],
+  };
+}
+
+export function mitAenderung<A extends ZeilenArt>(
+  f: Formular,
+  art: A,
+  id: string,
+  werte: Partial<Formular[A][number]>,
+): Formular {
+  return {
+    ...f,
+    [art]: f[art].map((z) => (z.id === id ? { ...z, ...werte } : z)),
+  };
+}
+
+// --- Aufrufe ---
+
+export type Ergebnis<T> =
+  { ok: true; daten: T } | { ok: false; status: number; fehler: string };
+
+const ZEITLIMIT_MS = 20_000;
+
+/** Wirft nie: Fehler kommen als Ergebnis, das Formular bleibt stehen (NF-5). */
+async function aufruf<T>(
+  url: string,
+  init: RequestInit,
+  fetchFn: typeof fetch,
+): Promise<Ergebnis<T>> {
+  let res: Response;
+  try {
+    res = await fetchFn(url, {
+      ...init,
+      signal: AbortSignal.timeout(ZEITLIMIT_MS),
+    });
+    if (res.ok) return { ok: true, daten: (await res.json()) as T };
+  } catch {
+    return {
+      ok: false,
+      status: 0,
+      fehler:
+        'Keine Verbindung. Die Eingaben sind noch da, bitte erneut senden',
+    };
+  }
+  if (res.status === 401) {
+    return {
+      ok: false,
+      status: 401,
+      fehler:
+        'Sitzung abgelaufen. Bitte in einem neuen Tab anmelden und hier erneut senden',
+    };
+  }
+  const body = (await res.json().catch(() => ({}))) as {
+    fehler?: string;
+    felder?: { meldung: string }[];
+  };
+  const felder = body.felder?.map((f) => f.meldung) ?? [];
+  return {
+    ok: false,
+    status: res.status,
+    fehler: felder.length
+      ? [...new Set(felder)].join('\n')
+      : (body.fehler ?? 'Das hat nicht geklappt. Bitte erneut versuchen'),
+  };
+}
+
+export function ladeAuswahl(fetchFn: typeof fetch = fetch) {
+  return aufruf<Auswahl>('/api/auswahl', {}, fetchFn);
+}
+
+export function ladeBericht(id: string, fetchFn: typeof fetch = fetch) {
+  return aufruf<Bericht>(
+    `/api/berichte/${encodeURIComponent(id)}`,
+    {},
+    fetchFn,
+  );
+}
+
+/** Wiederholbar: Die IDs stehen im Formular fest. */
+export function speichere(f: Formular, fetchFn: typeof fetch = fetch) {
+  return aufruf<Bericht>(
+    `/api/berichte/${encodeURIComponent(f.id)}`,
+    {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(alsBody(f)),
+    },
+    fetchFn,
+  );
+}
+
+/**
+ * Speichert und gibt frei. `gespeichert` ist der zuletzt bestätigte Stand, auch
+ * wenn die Freigabe danach scheitert.
+ */
+export async function speichereUndGibFrei(
+  f: Formular,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ ergebnis: Ergebnis<Bericht>; gespeichert?: Bericht }> {
+  const gespeichert = await speichere(f, fetchFn);
+  if (!gespeichert.ok) {
+    return { ergebnis: await nachSperre(f, gespeichert, fetchFn) };
+  }
+  const frei = await aufruf<Bericht>(
+    `/api/berichte/${encodeURIComponent(f.id)}/freigabe`,
+    { method: 'POST' },
+    fetchFn,
+  );
+  return {
+    ergebnis: frei.ok
+      ? frei
+      : await nachSperre(ausBericht(gespeichert.daten), frei, fetchFn),
+    gespeichert: gespeichert.daten,
+  };
+}
+
+/** Vergleichbarer Inhalt, unabhängig von Zeilenfolge und Leerzeichen am Rand. */
+function inhalt(f: Formular): string {
+  const nachId = (x: { id: string }, y: { id: string }) =>
+    x.id < y.id ? -1 : 1;
+  const b = alsBody(f);
+  return JSON.stringify(
+    {
+      ...b,
+      stunden: b.stunden.sort(nachId),
+      geraete: b.geraete.sort(nachId),
+      material: b.material
+        .sort(nachId)
+        .map(({ id, bezeichnung, menge, einheit }) => [
+          id,
+          bezeichnung,
+          menge,
+          einheit,
+        ]),
+      behinderungen: b.behinderungen
+        .sort(nachId)
+        .map((z) => [
+          z.id,
+          z.art,
+          z.ausfallstunden,
+          z.betroffenePersonen,
+          z.beschreibung,
+        ]),
+      entfernt: [],
+    },
+    (_, v: unknown) => (typeof v === 'string' ? v.trim() : v),
+  );
+}
+
+/**
+ * 409 nach verlorener Antwort: War die Freigabe schon durch, ist der
+ * freigegebene Bericht das richtige Ergebnis. Nur bei gleichem Inhalt: Hat ein
+ * anderes Gerät etwas anderes freigegeben, bleiben Fehler und Eingaben stehen.
+ */
+async function nachSperre(
+  f: Formular,
+  fehler: Ergebnis<Bericht>,
+  fetchFn: typeof fetch,
+): Promise<Ergebnis<Bericht>> {
+  if (fehler.ok || fehler.status !== 409) return fehler;
+  const stand = await ladeBericht(f.id, fetchFn);
+  return stand.ok &&
+    stand.daten.status === 'freigegeben' &&
+    inhalt(ausBericht(stand.daten)) === inhalt(f)
+    ? stand
+    : fehler;
+}
+
+// --- Wiederfinden ---
+
+const PRAEFIX = '#bericht=';
+
+export function berichtIdAusHash(hash: string): string | null {
+  return hash.startsWith(PRAEFIX) ? hash.slice(PRAEFIX.length) || null : null;
+}
+
+export const berichtHash = (id: string) => PRAEFIX + id;
+
+const MERKER = 'letzter-entwurf';
+
+// localStorage kann fehlen oder gesperrt sein; es ist nur eine Bequemlichkeit.
+export function merkeEntwurf(id: string | null) {
+  try {
+    if (id) localStorage.setItem(MERKER, id);
+    else localStorage.removeItem(MERKER);
+  } catch {
+    // ohne Merker weiter
+  }
+}
+
+export function gemerkterEntwurf(): string | null {
+  try {
+    return localStorage.getItem(MERKER);
+  } catch {
+    return null;
+  }
+}
