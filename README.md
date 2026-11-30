@@ -4,7 +4,7 @@ Machbarkeitsnachweis für einen mandantenfähigen digitalen Tagesbericht auf Bau
 
 Stack: TypeScript, React (Vite), Fastify, Drizzle, PostgreSQL 16 mit pgvector, Vitest.
 
-Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02), dazu das Datenmodell für den Tagesbericht (noch ohne API-Routen und Oberfläche). Das Backend bietet `GET /health` mit Datenbankprüfung sowie Anmeldung, Abmeldung, Sitzung und Einladungen unter `/api`. Alle Tabellen sind per Row-Level-Security nach Organisation getrennt. `npm run seed` legt zwei Demo-Organisationen mit Benutzern und Stammdaten an. Die Startseite zeigt den Status von `/health`, eine Anmeldeseite und danach Name, Rolle und Organisation; die Bauleitung kann dort Nutzer einladen.
+Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02), dazu Tagesberichte samt Behinderungen erfassen und freigeben (F-05 ohne Offline, F-16 Erfassung). Das Backend bietet `GET /health` mit Datenbankprüfung sowie Anmeldung, Abmeldung, Sitzung und Einladungen unter `/api`. Alle Tabellen sind per Row-Level-Security nach Organisation getrennt. `npm run seed` legt zwei Demo-Organisationen mit Benutzern und Stammdaten an. Die Startseite zeigt den Status von `/health`, eine Anmeldeseite und danach Name, Rolle und Organisation; die Bauleitung kann dort Nutzer einladen.
 
 ## Voraussetzungen
 
@@ -78,7 +78,8 @@ npm run test:isolation -w backend
 `backend/src/isolation.db.test.ts` braucht eine migrierte Datenbank (Schritt 4 oben) und legt eigene Testorganisationen an. Mit der Sitzung von Organisation A greift der Test je Route auf Daten von B zu. Danach prüft er: keine Werte von B in der Antwort, Bestand von B unverändert, Positivkontrolle gelingt. Er läuft auch in `npm test` und in der CI.
 
 - Erwartet wird 404 oder 403. Abweichungen: Einlösen liefert 400, damit die Antwort nicht verrät, dass es den Token in einer anderen Organisation gibt. Ein Cookie mit Benutzer und Organisation aus verschiedenen Mandanten liefert 401. `GET /api/sitzung` und `POST /api/einladungen` adressieren keinen Datensatz und ignorieren fremde IDs.
-- Grenze: Es gibt noch keine Route mit Datensatz-ID und keine zum Löschen. Lesen, Ändern und Löschen fremder Zeilen prüft bis dahin `backend/src/mandant.db.test.ts` auf Datenbankebene.
+- Fremde IDs im Pfad (`/api/berichte/:id`) ergeben 404. Fremde IDs im Body (Projekt, Mitarbeiter, Gerät, Zeile) ergeben 400 mit derselben Antwort wie eine unbekannte ID; unter `entfernt` treffen sie nichts.
+- Grenze: Es gibt keine Route zum Löschen. Löschen fremder Zeilen prüfen `mandant.db.test.ts` und `bericht.db.test.ts` auf Datenbankebene.
 
 ### Neue Route eintragen
 
@@ -110,12 +111,30 @@ Grenzen:
 
 - Keine Zuordnung von Mitarbeitern zu Projekten (zurückgestellt): Mitarbeiter sehen alle Projekte ihrer Organisation, nicht nur zugewiesene.
 - Keine Verknüpfung von `mitarbeiter` (Stammdaten) mit `benutzer` (Konto) (zurückgestellt): „Eigener Bericht“ heißt, der angemeldete Benutzer hat ihn erfasst (`erfasst_von`).
-- `audit_eintrag` schreibt die Anwendung. Solange es keine Berichtsrouten gibt, entstehen keine Einträge; NF-10 ist noch nicht erfüllt.
+- `audit_eintrag` schreiben die Routen in derselben Transaktion wie die Änderung (NF-10). Direktes SQL an der API vorbei hinterlässt keinen Eintrag.
 - `benutzer` hat keine Rollen-Policy. Wer als `tagesbericht_app` beliebiges SQL ausführen kann, könnte dort seine Rolle ändern oder `app.current_benutzer` selbst setzen. Die Rollenregeln schützen vor Fehlern in Abfragen der Anwendung, nicht vor beliebigem SQL.
-- Direkte Abfragen der Basistabellen zeigen auch entfernte Zeilen.
-- Die Datenbank sperrt archivierte Projekte und deaktivierte Mitarbeiter oder Geräte nicht für neue Berichte. Das regelt später die Auswahl (F-03, F-04).
+- Direkte Abfragen der Basistabellen zeigen auch entfernte Zeilen. Die API liest über die Sichten `bericht_*_aktiv`.
+- Die Datenbank sperrt archivierte Projekte und deaktivierte Mitarbeiter oder Geräte nicht, das prüft nur die API. Wird etwas in genau dem Moment archiviert, in dem gespeichert wird, kann die Verwendung noch durchgehen: Mitarbeiter dürfen Stammdaten nicht sperren (RLS).
+- Ein älterer Entwurf mit inzwischen archiviertem Projekt oder deaktivierter Person lässt sich nicht freigeben, auch wenn die Stunden vorher geleistet wurden. Reaktivieren geht nur in der Datenbank, denn die Pflege der Stammdaten in der Oberfläche ist zurückgestellt (F-04).
+- Der letzte Stand gewinnt: Bearbeiten zwei Geräte denselben Entwurf, überschreibt das spätere Speichern Kopf und gemeinsame Zeilen. Auch ein verspätet ankommender alter Aufruf kann das. Entfernte Zeilen kommen dabei nicht zurück.
+- Ohne Liste (F-09) findet man einen Entwurf über seine Adresse (`#bericht=<id>`) oder, nur den letzten auf diesem Gerät, über „Letzten Entwurf öffnen“.
+- Nicht gespeicherte Eingaben überstehen Fehler beim Senden, aber kein Neuladen der Seite (davor warnt der Browser). Offline-Erfassung ist AP-G.
+- Ein Bericht ohne Zeilen darf freigegeben werden.
 - IDs sind global eindeutig: Gibt ein Client eine ID vor, die eine andere Organisation schon nutzt, entsteht ein Schlüsselkonflikt. Er verrät nur, dass es die ID gibt; eine zufällige UUIDv7 ist praktisch nicht zu erraten.
 - `hash_self` und `hash_prev` kommen mit AP-E, `bericht_embedding` mit AP-D.
+
+### Routen
+
+| Route                             | Zweck                                                              |
+| --------------------------------- | ------------------------------------------------------------------ |
+| `GET /api/auswahl`                | nicht archivierte Projekte, aktive Mitarbeiter und Geräte          |
+| `GET /api/berichte/:id`           | Bericht mit allen nicht entfernten Zeilen                          |
+| `PUT /api/berichte/:id`           | anlegen (201) oder Entwurf ändern (200), die ID vergibt der Client |
+| `POST /api/berichte/:id/freigabe` | freigeben, nur durch den Erfasser                                  |
+
+- 404: Bericht für diesen Benutzer nicht sichtbar, gleicher Text wie bei einer unbekannten ID. 403: Die Bauleitung ändert einen fremden Entwurf. 409: Der Bericht ist kein Entwurf mehr, auch bei ungültigem Body. 400: Eingaben, mit `felder` für alle Meldungen.
+- Idempotent: Wiederholtes Senden derselben Eingabe ändert nichts und schreibt kein weiteres Audit. Zeilen entfernt nur die Liste `entfernt`, Weglassen nicht.
+- Archivierte Projekte und deaktivierte Mitarbeiter oder Geräte: neue Verwendungen lehnt das Speichern ab (400). Unveränderte Verweise eines älteren Entwurfs bleiben speicherbar und sind in der Oberfläche gekennzeichnet; die Freigabe lehnt sie ab und nennt die Zeile.
 
 ## Anmeldung und Sitzung
 
