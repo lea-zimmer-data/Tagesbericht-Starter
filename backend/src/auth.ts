@@ -9,6 +9,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { withOrg, type Db, type Tx } from './db.js';
+import { einladenRoute, einloesenRoute } from './einladung.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { benutzer, organisation, type Rolle } from './schema.js';
 
@@ -42,6 +43,8 @@ export interface ApiDeps {
   /** 64 Hex-Zeichen (32 Byte). */
   sessionKey: string;
   secureCookie: boolean;
+  /** Uhr für die Gültigkeit von Einladungen, im Test steuerbar. */
+  now?: () => Date;
 }
 
 export const SESSION_COOKIE = 'sitzung';
@@ -137,6 +140,8 @@ export async function apiRoutes(app: FastifyInstance, deps: ApiDeps) {
     return reply.code(204).send();
   });
 
+  einloesenRoute(app, deps);
+
   // Alle Routen in diesem Bereich verlangen eine Sitzung und bekommen nur
   // request.mandant.run, also keinen Datenbankzugriff ohne Mandantenkontext.
   await app.register(async (geschuetzt) => {
@@ -149,6 +154,8 @@ export async function apiRoutes(app: FastifyInstance, deps: ApiDeps) {
       if (!profil) return reply.code(401).send(FEHLER_SITZUNG);
       return profil;
     });
+
+    einladenRoute(geschuetzt, deps);
   });
 }
 
