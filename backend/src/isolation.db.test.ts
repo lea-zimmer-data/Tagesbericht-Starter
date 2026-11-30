@@ -437,6 +437,90 @@ function berichtLesenFall(method: 'GET' | 'HEAD'): Isolationsfall {
   };
 }
 
+function filterwerteFall(method: 'GET' | 'HEAD'): Isolationsfall {
+  const url = '/api/berichtsfilter';
+  return {
+    async angriff() {
+      const antworten: Antwort[] = [];
+      for (const { cookie } of [a.bauleitung, a.mitarbeiter]) {
+        // Adressiert keinen Datensatz: Fremde IDs werden ignoriert.
+        const res = await anfrage(cookie, {
+          method,
+          url,
+          query: { orgId: b.orgId, projektId: b.ap.projekt },
+        });
+        expect(res.statusCode).toBe(200);
+        antworten.push(res);
+      }
+      for (const cookie of await gemischteCookies()) {
+        const res = await anfrage(cookie, { method, url });
+        expect(res.statusCode).toBe(401);
+        antworten.push(res);
+      }
+      return antworten;
+    },
+    async kontrolle() {
+      const res = await anfrage(b.bauleitung.cookie, { method, url });
+      expect(res.statusCode).toBe(200);
+      if (method === 'GET') {
+        expect(res.body).toContain(b.ap.projekt);
+        expect(res.body).toContain(b.ap.mitarbeiter);
+      }
+    },
+  };
+}
+
+function berichtslisteFall(method: 'GET' | 'HEAD'): Isolationsfall {
+  const url = '/api/berichte';
+  const liste = (cookie: string, query: Record<string, string>) =>
+    anfrage(cookie, { method, url, query });
+  return {
+    // Fremde IDs im Filter: 200 mit leerer Liste wie bei einer unbekannten ID.
+    async angriff() {
+      const antworten: Antwort[] = [];
+      for (const { cookie } of [a.bauleitung, a.mitarbeiter]) {
+        const anfragen: Record<string, string>[] = [
+          {},
+          { orgId: b.orgId, org_id: b.orgId, erfasstVon: b.bauleitung.id },
+          { nach: `2100-01-01_${b.ap.bericht}` },
+        ];
+        for (const query of anfragen) {
+          const res = await liste(cookie, query);
+          expect(res.statusCode).toBe(200);
+          antworten.push(res);
+        }
+        for (const [name, wert] of [
+          ['projektId', b.ap.projekt],
+          ['mitarbeiterId', b.ap.mitarbeiter],
+        ] as const) {
+          const fremd = await liste(cookie, { [name]: wert });
+          const unbekannt = await liste(cookie, { [name]: await neueId() });
+          expect(fremd.statusCode).toBe(200);
+          expect(fremd.body).toBe(unbekannt.body);
+          if (method === 'GET') {
+            expect(fremd.json()).toEqual({ berichte: [], weiter: null });
+          }
+          antworten.push(fremd);
+        }
+      }
+      for (const cookie of await gemischteCookies()) {
+        const res = await liste(cookie, {});
+        expect(res.statusCode).toBe(401);
+        antworten.push(res);
+      }
+      return antworten;
+    },
+    async kontrolle() {
+      const res = await liste(b.bauleitung.cookie, {
+        projektId: b.ap.projekt,
+        mitarbeiterId: b.ap.mitarbeiter,
+      });
+      expect(res.statusCode).toBe(200);
+      if (method === 'GET') expect(res.body).toContain(b.ap.bericht);
+    },
+  };
+}
+
 const neueEmail = `neu-${randomUUID()}@isolation.example`;
 
 // Jede Route, die Daten einer Organisation liest oder schreibt. Adressiert sie
@@ -447,6 +531,10 @@ const isolationsfaelle: Record<string, Isolationsfall> = {
 
   'GET /api/auswahl': auswahlFall('GET'),
   'HEAD /api/auswahl': auswahlFall('HEAD'),
+  'GET /api/berichtsfilter': filterwerteFall('GET'),
+  'HEAD /api/berichtsfilter': filterwerteFall('HEAD'),
+  'GET /api/berichte': berichtslisteFall('GET'),
+  'HEAD /api/berichte': berichtslisteFall('HEAD'),
   'GET /api/berichte/:id': berichtLesenFall('GET'),
   'HEAD /api/berichte/:id': berichtLesenFall('HEAD'),
 

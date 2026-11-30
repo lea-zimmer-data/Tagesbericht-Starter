@@ -4,21 +4,25 @@ import {
   ausBericht,
   berichtHash,
   berichtIdAusHash,
-  gemerkterEntwurf,
   heute,
   ladeAuswahl,
+  ladeListe,
+  leererFilter,
   leeresFormular,
-  merkeEntwurf,
+  listenUrl,
   mitAenderung,
   mitBehinderung,
   mitGeraet,
   mitMaterial,
   mitStunde,
+  NEU_HASH,
+  nurNeueste,
   ohneZeile,
   speichere,
   speichereUndGibFrei,
   uuidv7,
   zahl,
+  zielAusHash,
   type Bericht,
 } from './bericht-logik';
 
@@ -274,20 +278,56 @@ describe('Wiederfinden', () => {
     }
   });
 
-  it('merkt sich die ID und läuft ohne localStorage weiter', () => {
-    const werte = new Map<string, string>();
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => werte.get(k) ?? null,
-      setItem: (k: string, v: string) => werte.set(k, v),
-      removeItem: (k: string) => werte.delete(k),
+  it('unterscheidet Liste, neuen Bericht, Bericht und Einladung', () => {
+    expect(zielAusHash('#bericht=abc')).toEqual({ art: 'bericht', id: 'abc' });
+    expect(zielAusHash(NEU_HASH)).toEqual({ art: 'neu' });
+    for (const hash of ['', '#', '#bericht=', '#anderes']) {
+      expect(zielAusHash(hash)).toEqual({ art: 'liste' });
+    }
+    expect(zielAusHash('#einladung=abc')).toBeNull();
+  });
+});
+
+describe('Übersicht', () => {
+  it('sendet nur gesetzte Filter', () => {
+    expect(listenUrl(leererFilter)).toBe('/api/berichte');
+    expect(
+      listenUrl(
+        {
+          ...leererFilter,
+          projektId: 'p',
+          von: '2026-10-01',
+          status: 'entwurf',
+        },
+        '2026-10-05_x',
+      ),
+    ).toBe(
+      '/api/berichte?projektId=p&von=2026-10-01&status=entwurf&nach=2026-10-05_x',
+    );
+  });
+
+  it('lädt eine Seite und meldet Fehler als Ergebnis', async () => {
+    const seite = { berichte: [], weiter: null };
+    expect(await ladeListe(leererFilter, null, folge([200, seite]))).toEqual({
+      ok: true,
+      daten: seite,
     });
-    merkeEntwurf('abc');
-    expect(gemerkterEntwurf()).toBe('abc');
-    merkeEntwurf(null);
-    expect(gemerkterEntwurf()).toBeNull();
-    vi.stubGlobal('localStorage', undefined);
-    expect(() => merkeEntwurf('abc')).not.toThrow();
-    expect(gemerkterEntwurf()).toBeNull();
-    vi.unstubAllGlobals();
+    expect(
+      await ladeListe(
+        leererFilter,
+        null,
+        folge([400, { fehler: 'Bis darf nicht vor Von liegen' }]),
+      ),
+    ).toMatchObject({ ok: false, fehler: 'Bis darf nicht vor Von liegen' });
+  });
+
+  it('verwirft verspätete Antworten älterer Filter', async () => {
+    const neueste = nurNeueste();
+    let spaet!: (wert: string) => void;
+    const alt = neueste(new Promise<string>((ok) => (spaet = ok)));
+    const neu = neueste(Promise.resolve('neu'));
+    expect(await neu).toBe('neu');
+    spaet('alt');
+    expect(await alt).toBeNull();
   });
 });

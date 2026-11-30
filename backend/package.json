@@ -10,7 +10,8 @@
     "db:generate": "drizzle-kit generate",
     "db:rollen": "tsx --env-file-if-exists=../.env src/setup-roles.ts",
     "db:migrate": "tsx --env-file-if-exists=../.env src/migrate.ts",
-    "seed": "tsx --env-file-if-exists=../.env src/seed.ts"
+    "seed": "tsx --env-file-if-exists=../.env src/seed.ts",
+    "seed:berichte": "tsx --env-file-if-exists=../.env src/seed-berichte.ts"
   },
   "devDependencies": {
     "@types/node": "20.19.43",

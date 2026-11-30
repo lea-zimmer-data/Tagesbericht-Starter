@@ -4,6 +4,7 @@ import {
   check,
   date,
   foreignKey,
+  index,
   integer,
   jsonb,
   numeric,
@@ -221,6 +222,20 @@ export const tagesbericht = pgTable(
     orgSchluessel('tagesbericht', t),
     nurUuidv7('tagesbericht', t),
     orgVerweis('tagesbericht_projekt_fk', t.orgId, t.projektId, projekt),
+    // Berichtsübersicht (F-09). org_id steht vorn, weil die RLS danach filtert.
+    index('tagesbericht_datum_idx').on(t.orgId, t.berichtsdatum, t.id),
+    index('tagesbericht_projekt_idx').on(
+      t.orgId,
+      t.projektId,
+      t.berichtsdatum,
+      t.id,
+    ),
+    index('tagesbericht_erfasser_idx').on(
+      t.orgId,
+      t.erfasstVon,
+      t.berichtsdatum,
+      t.id,
+    ),
     orgVerweis('tagesbericht_erfasst_von_fk', t.orgId, t.erfasstVon, benutzer),
     check(
       'tagesbericht_freigegeben_am',
@@ -244,6 +259,7 @@ const zeileRegeln = (
   t: OrgTabelle & { tagesberichtId: AnyPgColumn },
 ) => [
   nurUuidv7(tabelle, t),
+  index(`${tabelle}_tagesbericht_idx`).on(t.orgId, t.tagesberichtId),
   orgVerweis(
     `${tabelle}_tagesbericht_fk`,
     t.orgId,
@@ -265,6 +281,7 @@ export const berichtStunde = pgTable(
   },
   (t) => [
     ...zeileRegeln('bericht_stunde', t),
+    index('bericht_stunde_mitarbeiter_idx').on(t.orgId, t.mitarbeiterId),
     orgVerweis(
       'bericht_stunde_mitarbeiter_fk',
       t.orgId,

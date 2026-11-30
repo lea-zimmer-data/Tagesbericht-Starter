@@ -9,6 +9,7 @@ import {
   BerichtFehler,
   nichtGefunden,
 } from './bericht-fehler.js';
+import { ladeFilterwerte, ladeListe, listenFilter } from './bericht-liste.js';
 import { ladeAuswahl, ladeBericht, ladeKopf } from './bericht-lesen.js';
 import {
   gibFrei,
@@ -37,6 +38,20 @@ export async function berichtRoutes(app: FastifyInstance) {
   });
 
   app.get('/auswahl', (request) => request.mandant!.run(ladeAuswahl));
+
+  app.get('/berichtsfilter', (request) =>
+    request.mandant!.run(ladeFilterwerte),
+  );
+
+  app.get('/berichte', (request) => {
+    const filter = listenFilter.safeParse(request.query);
+    if (!filter.success) {
+      const felder = eingabeFehler(filter.error);
+      throw new BerichtFehler(400, felder[0]!.meldung, felder);
+    }
+    const { benutzerId, run } = request.mandant!;
+    return run((tx) => ladeListe(tx, filter.data, benutzerId));
+  });
 
   app.get<MitId>('/berichte/:id', (request) => {
     const id = pfadId(request.params.id);
