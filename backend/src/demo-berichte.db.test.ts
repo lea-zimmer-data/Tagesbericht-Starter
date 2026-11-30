@@ -63,9 +63,26 @@ describe('Erzeugung', () => {
       expect(eingabe.berichtsdatum <= p.endDatum).toBe(true);
       const personen = eingabe.stunden.map((s) => s.mitarbeiterId);
       expect(new Set(personen).size).toBe(personen.length);
-      for (const b of eingabe.behinderungen) {
-        expect(b.betroffenePersonen).toBeLessThanOrEqual(personen.length);
+      expect(personen.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('setzt niemanden am selben Tag auf zwei Baustellen, ein Wetter je Ort', () => {
+    const belegt = new Set<string>();
+    const wetter = new Map<string, string>();
+    for (const { org, eingabe: e } of alle) {
+      for (const id of [
+        ...e.stunden.map((s) => s.mitarbeiterId),
+        ...e.geraete.map((g) => g.geraetId),
+      ]) {
+        const schluessel = `${e.berichtsdatum} ${id}`;
+        expect(belegt.has(schluessel)).toBe(false);
+        belegt.add(schluessel);
       }
+      const tag = `${e.berichtsdatum} ${org.id}`;
+      const lage = `${e.wetterText} ${e.temperaturC}`;
+      expect(wetter.get(tag) ?? lage).toBe(lage);
+      wetter.set(tag, lage);
     }
   });
 

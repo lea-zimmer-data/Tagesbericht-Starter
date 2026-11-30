@@ -283,8 +283,7 @@ const bemerkungen = [
   (t: string) => `${t} morgen fortsetzen.`,
   (t: string) => `${t} abgeschlossen.`,
   (t: string) => `${t}: gute Zusammenarbeit mit dem Nachunternehmer.`,
-  (t: string) =>
-    `Für ${t} werden weitere Schalungsteile oder Kleinteile benötigt.`,
+  (t: string) => `${t}: Kleinteile nachbestellen.`,
 ];
 
 const wetterlagen = [
@@ -335,7 +334,7 @@ function beschreibung(
       `Fehlende Genehmigung zur Sperrung ${ort}, Beginn verschoben.`,
       `Genehmigung für Arbeiten ${ort} lag um ${uhr} Uhr noch nicht vor.`,
       `„${taetigkeit}“ ${ort} gestoppt, schriftliche Genehmigung der Behörde fehlte.`,
-      `Auf Freigabe der Prüfbehörde gewartet, Genehmigung für ${stoff} fehlte ${ort}.`,
+      `Auf die Prüfbehörde gewartet, Genehmigung für „${taetigkeit}“ ${ort} fehlte bis ${uhr} Uhr.`,
     ],
     kampfmittel: [
       `Kampfmittelverdacht ${erde}: Metallteil gefunden, Bereich geräumt.`,
@@ -386,50 +385,72 @@ function temperatur(z: Zufall, datum: string): number {
   return min + Math.round(z.zahl() * (max - min) * 2) / 2;
 }
 
-/** Alle Berichte einer Organisation, nach Baustelle und Datum. */
+const KEIN_STARKREGEN = new Set(['M-2503']); // Arbeiten im Gebäude
+
+/**
+ * Alle Berichte einer Organisation, tageweise geplant: Jede Person und jedes
+ * Gerät ist an einem Tag auf höchstens einer Baustelle, und alle Baustellen
+ * eines Ortes haben dasselbe Wetter.
+ */
 export function demoBerichte(
   org: DemoOrg,
   startwert = STARTWERT,
 ): DemoBericht[] {
-  const berichte: DemoBericht[] = [];
-  for (const projekt of org.projekte) {
-    const profil = profile[projekt.nummer];
-    if (!profil) throw new Error(`Kein Profil für ${projekt.nummer}`);
-    // Eigener Zufall je Baustelle: Eine Änderung an einer ändert keine andere.
-    const z = zufall(
-      [...projekt.nummer].reduce(
-        (h, c) => Math.imul(h, 31) + c.charCodeAt(0),
-        startwert,
+  const z = zufall(
+    [...org.name].reduce(
+      (h, c) => Math.imul(h, 31) + c.charCodeAt(0),
+      startwert,
+    ),
+  );
+  // Zuerst die Arbeitstage je Baustelle, damit die Anzahl genau stimmt.
+  const arbeitstage = new Map(
+    org.projekte.map((p) => [
+      p.id,
+      new Set(
+        z
+          .mischen(werktage(VON, p.endDatum < BIS ? p.endDatum : BIS))
+          .slice(0, p.archiviertAm ? JE_ARCHIVIERTER : JE_AKTIVER),
       ),
-    );
-    const archiviert = Boolean(projekt.archiviertAm);
-    const tage = z
-      .mischen(werktage(VON, projekt.endDatum < BIS ? projekt.endDatum : BIS))
-      .slice(0, archiviert ? JE_ARCHIVIERTER : JE_AKTIVER)
-      .sort();
+    ]),
+  );
 
-    for (const datum of tage) {
+  const berichte: DemoBericht[] = [];
+  for (const datum of werktage(VON, BIS)) {
+    const baustellen = z.mischen(
+      org.projekte.filter((p) => arbeitstage.get(p.id)!.has(datum)),
+    );
+    const verteilt = <T>(liste: T[], stelle: number) =>
+      liste.filter((_, i) => i % baustellen.length === stelle);
+    // Deaktivierte nur bis Oktober: Danach nicht mehr im Betrieb.
+    const personal = z.mischen(
+      org.mitarbeiter.filter((m) => m.aktiv || datum < '2026-11-01'),
+    );
+    const maschinen = z.mischen(org.geraete);
+    const erfasser = z.mischen(org.benutzer.map((_, i) => i).slice(1));
+    const starkregen = z.zahl() < 0.1;
+    const wetterText = starkregen ? 'Starkregen' : z.aus(wetterlagen);
+    const temperaturC = temperatur(z, datum);
+
+    baustellen.forEach((projekt, stelle) => {
+      const profil = profile[projekt.nummer];
+      if (!profil) throw new Error(`Kein Profil für ${projekt.nummer}`);
+      const archiviert = Boolean(projekt.archiviertAm);
       // Feierabend als Zeitanteil der IDs; eine Millisekunde je Zeile erhält
       // die Reihenfolge.
-      let ms = Date.parse(`${datum}T15:00:00Z`);
+      let ms = Date.parse(`${datum}T15:00:00Z`) + stelle * 1000;
       const neueId = () => z.uuidv7(ms++);
       const id = neueId();
 
       const taetigkeiten = z.mischen(profil.taetigkeiten);
-      const team = z
-        // Deaktivierte nur bis Oktober: Danach nicht mehr im Betrieb.
-        .mischen(org.mitarbeiter.filter((m) => m.aktiv || datum < '2026-11-01'))
-        .slice(0, z.ganz(2, 4));
-      const stunden = team.map((m, i) => ({
+      const stunden = verteilt(personal, stelle).map((m, i) => ({
         id: neueId(),
         mitarbeiterId: m.id,
-        taetigkeit: taetigkeiten[Math.floor(i / 2)]!,
+        taetigkeit: taetigkeiten[i]!,
         stunden: z.aus([7, 7.5, 8, 8, 8, 8.5, 9]),
         zuschlagArt: z.zahl() < 0.05 ? 'Überstunden' : null,
       }));
-      const geraete = z
-        .mischen(org.geraete)
-        .slice(0, z.ganz(0, 2))
+      const geraete = verteilt(maschinen, stelle)
+        .filter(() => z.zahl() < 0.7)
         .map((g) => ({
           id: neueId(),
           geraetId: g.id,
@@ -445,37 +466,39 @@ export function demoBerichte(
           einheit,
         }));
 
-      const moeglich = anlaesse.filter(
-        (a) => a !== 'kampfmittel' || profil.erde.length > 0,
-      );
+      const gewaehlt: Anlass[] = [];
+      if (starkregen && !KEIN_STARKREGEN.has(projekt.nummer)) {
+        gewaehlt.push('starkregen');
+      }
       const wurf = z.zahl();
-      const gewaehlt = z
-        .mischen(moeglich)
-        .slice(0, wurf < 0.03 ? 2 : wurf < 0.26 ? 1 : 0);
+      const weitere = anlaesse.filter(
+        (a) =>
+          a !== 'starkregen' && (a !== 'kampfmittel' || profil.erde.length > 0),
+      );
+      if (wurf < (gewaehlt.length ? 0.1 : 0.2)) gewaehlt.push(z.aus(weitere));
       const behinderungen = gewaehlt.map((anlass) => ({
         id: neueId(),
         art: behinderungsart[anlass],
         ausfallstunden: z.ganz(...dauer[anlass]) / 2,
-        betroffenePersonen: z.ganz(1, team.length),
+        // Auch Nachunternehmer, deshalb mehr als eigene Stundenzeilen möglich.
+        betroffenePersonen: z.ganz(1, 8),
         beschreibung: beschreibung(z, anlass, profil, taetigkeiten[0]!),
       }));
 
       berichte.push({
         id,
         // Meist die Mitarbeiter, gelegentlich die Bauleitung (Stelle 0).
-        erfasser: z.zahl() < 0.1 ? 0 : z.ganz(1, org.benutzer.length - 1),
+        erfasser: z.zahl() < 0.1 ? 0 : erfasser[stelle % erfasser.length]!,
         // Archivierte Baustellen sind abgeschlossen; sonst bleiben einzelne
         // Berichte liegen, vor allem die jüngsten.
         freigegeben:
-          archiviert || z.zahl() >= (datum >= '2026-11-25' ? 0.6 : 0.06),
+          archiviert || z.zahl() >= (datum >= '2026-11-24' ? 0.7 : 0.07),
         anlaesse: gewaehlt,
         eingabe: {
           projektId: projekt.id,
           berichtsdatum: datum,
-          wetterText: gewaehlt.includes('starkregen')
-            ? 'Starkregen'
-            : z.aus(wetterlagen),
-          temperaturC: temperatur(z, datum),
+          wetterText,
+          temperaturC,
           bemerkung:
             z.zahl() < 0.5 ? z.aus(bemerkungen)(taetigkeiten[0]!) : null,
           vorkommnisse:
@@ -487,7 +510,7 @@ export function demoBerichte(
           entfernt: [],
         },
       });
-    }
+    });
   }
   return berichte;
 }
