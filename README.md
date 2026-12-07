@@ -4,7 +4,7 @@ Machbarkeitsnachweis für einen mandantenfähigen digitalen Tagesbericht auf Bau
 
 Stack: TypeScript, React (Vite), Fastify, Drizzle, PostgreSQL 16 mit pgvector, Vitest.
 
-Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02), dazu Tagesberichte samt Behinderungen erfassen und freigeben (F-05 ohne Offline, F-16 Erfassung) sowie eine Berichtsübersicht mit Filtern (F-09) und eine Behinderungsübersicht (F-16). Das Backend bietet `GET /health` mit Datenbankprüfung sowie Anmeldung, Abmeldung, Sitzung und Einladungen unter `/api`. Alle Tabellen sind per Row-Level-Security nach Organisation getrennt. `npm run seed` legt zwei Demo-Organisationen mit Benutzern und Stammdaten an. Die Startseite zeigt den Status von `/health`, eine Anmeldeseite und danach Name, Rolle und Organisation; die Bauleitung kann dort Nutzer einladen.
+Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02), dazu Tagesberichte samt Behinderungen erfassen und freigeben (F-05 ohne Offline, F-16 Erfassung) sowie eine Berichtsübersicht mit Filtern (F-09) und eine Behinderungsübersicht (F-16). Das Backend bietet `GET /health` mit Datenbankprüfung sowie Anmeldung, Abmeldung, Sitzung und Einladungen unter `/api`. Alle Tabellen sind per Row-Level-Security nach Organisation getrennt. `npm run seed` legt zwei Demo-Organisationen mit Benutzern und Stammdaten an. Nach der Anmeldung zeigt der Kopf Organisation, Name und Rolle, darunter die Hauptwege Berichte, Neuer Bericht, Behinderungen und Abmelden. Die Bauleitung kann unter den Berichten Nutzer einladen. Der Datenbankstatus erscheint nur bei einer Störung.
 
 ## Voraussetzungen
 
@@ -185,6 +185,21 @@ Grenzen:
 ## Fehlerantworten
 
 Unerwartete Fehler beantwortet jede Route mit 500 und „Fehler im Server“, ohne Einzelheiten. Ins Protokoll gehen bei Datenbankfehlern SQL-Text und Fehlercode, aber keine Parameter und Zeileninhalte (Passwort-Hashes, Berichtsinhalte).
+
+## Oberfläche (F-17)
+
+- Gemeinsame Gestaltung in `frontend/src/stil.ts` (Farben, Abstände, Bausteine) und `frontend/src/basis.css` (Schrift, Umbruch langer Wörter, sichtbarer Tastaturfokus). Alle Text- und Hintergrundfarben erreichen Kontrast AA; `stil.test.ts` rechnet das nach.
+- Berichtsliste: je Eintrag Datum mit Wochentag, Status als Wort, Baustelle, Erfasser, Stundensumme und Zahl der Behinderungen. Bei 0 Treffern ein Satz, was zu tun ist.
+- Berichtsansicht: jeder Wert beschriftet, leere Abschnitte „Nichts erfasst“, ein Hinweis, warum ein Bericht nur zu lesen ist.
+- `schmal.test.tsx` prüft für alle Seiten, was bei 360 px seitliches Scrollen auslösen könnte: feste Breiten, einzeilige Darstellung, Felder ohne volle Breite, nicht skalierende Grafiken, breite Tabellen.
+
+### Sichtprüfung bei 360 px
+
+Der Test ersetzt keinen Blick in den Browser. So prüfen:
+
+1. `npm run dev`, Seite im Browser öffnen, Entwicklerwerkzeuge (F12), Gerätesymbol („Device Toolbar“), Breite 360, Höhe 740.
+2. Anmelden, dann nacheinander öffnen: Berichte (mit und ohne Filter), einen Bericht mit Behinderung, „Neuer Bericht“, Behinderungen.
+3. Auf jeder Seite ganz nach unten scrollen. Erfüllt ist es, wenn sich die Seite nicht seitlich verschieben lässt und kein Text am rechten Rand abgeschnitten ist.
 
 ## Qualitätssicherung
 
