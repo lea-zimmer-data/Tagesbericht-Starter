@@ -15,6 +15,7 @@ import {
   mitStunde,
   type Auswahl,
   type Bericht,
+  type FeldfehlerJeFeld,
   type Formular,
 } from './bericht-logik';
 
@@ -24,9 +25,14 @@ const auswahl: Auswahl = {
   geraete: [{ id: 'g1', kennung: 'K', bezeichnung: 'Turmdrehkran' }],
 };
 
-const formular = (f: Formular) =>
+const formular = (f: Formular, fehler?: FeldfehlerJeFeld) =>
   renderToString(
-    <BerichtFormular formular={f} auswahl={auswahl} onChange={() => {}} />,
+    <BerichtFormular
+      formular={f}
+      auswahl={auswahl}
+      onChange={() => {}}
+      fehler={fehler}
+    />,
   );
 
 function voll(): Formular {
@@ -35,25 +41,102 @@ function voll(): Formular {
   return mitBehinderung(mitMaterial(f));
 }
 
+const nurText = (html: string) =>
+  html
+    .replace(/<!-- -->/g, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ');
+
 describe('Formular', () => {
-  it('zeigt alle Angaben und das heutige Datum', () => {
-    const html = formular(leeresFormular());
-    for (const text of [
-      'Projekt (Pflichtfeld)',
-      'Haus A',
-      'Datum (Pflichtfeld)',
-      `value="${leeresFormular().berichtsdatum}"`,
-      'Wetter',
+  it('zeigt alle Angaben in fester Reihenfolge und das heutige Datum', () => {
+    const html = formular(voll());
+    const t = nurText(html);
+    const reihenfolge = [
+      'Felder mit * sind Pflicht.',
+      '1. Baustelle und Datum',
+      'Baustelle *',
+      'Datum *',
+      '2. Wetter',
       'Temperatur in °C',
-      'Mira Albrecht',
-      'Turmdrehkran',
-      'Material hinzufügen',
-      'Bemerkung',
+      '3. Stunden',
+      'Stundenzeile 1 · Mira Albrecht',
+      'Tätigkeit *',
+      'Stunden *',
+      'Zuschlag',
+      '4. Geräte',
+      'Gerät 1 · Turmdrehkran',
+      'Einsatz in Stunden *',
+      '5. Material',
+      'Bezeichnung *',
+      'Menge *',
+      'Einheit *',
+      '6. Vorkommnisse und Bemerkung',
       'Vorkommnisse',
+      'Bemerkung',
+      '7. Behinderungen',
+      'Art *',
+      'Dauer der Unterbrechung in Stunden *',
+      'Anzahl betroffener Personen *',
+      'Kurze Beschreibung *',
       'Behinderung hinzufügen',
-    ]) {
-      expect(html).toContain(text);
+    ];
+    let ab = 0;
+    for (const teil of reihenfolge) {
+      const stelle = t.indexOf(teil, ab);
+      expect(stelle, teil).toBeGreaterThanOrEqual(0);
+      ab = stelle + teil.length;
     }
+    expect(html).toContain(`value="${leeresFormular().berichtsdatum}"`);
+  });
+
+  it('jedes Feld hat eine Beschriftung, Pflichtfelder sind ausgezeichnet', () => {
+    const html = formular(voll());
+    const felder = html.match(/<(input|select|textarea)\b[^>]*>/g) ?? [];
+    expect(felder.length).toBeGreaterThan(10);
+    for (const f of felder) {
+      const id = f.match(/\bid="([^"]+)"/)?.[1];
+      expect(id, f).toBeDefined();
+      expect(html).toContain(`<label for="${id}">`);
+    }
+    // Baustelle, Datum, 2 Stunden-, 1 Geräte-, 3 Material-, 3 Behinderungsfelder.
+    expect(html.match(/aria-required="true"/g)).toHaveLength(11);
+  });
+
+  it('zeigt Fehler am Feld, markiert es und nennt Fehler der ganzen Zeile', () => {
+    const f = voll();
+    const stunde = f.stunden[0]!.id;
+    const html = formular(
+      {
+        ...f,
+      },
+      {
+        projektId: 'Projekt auswählen',
+        [`${stunde}.taetigkeit`]: 'Stundenzeile 1: Tätigkeit angeben',
+        [stunde]: 'Stundenzeile 1: Mitarbeiter ist nicht wählbar',
+        [`${f.behinderungen[0]!.id}.art`]:
+          'Behinderung 1: Art der Behinderung auswählen',
+      },
+    );
+    const t = nurText(html);
+    for (const meldung of [
+      'Projekt auswählen',
+      'Stundenzeile 1: Tätigkeit angeben',
+      'Stundenzeile 1: Mitarbeiter ist nicht wählbar',
+      'Behinderung 1: Art der Behinderung auswählen',
+    ]) {
+      expect(t).toContain(meldung);
+    }
+    // Feld und Meldung sind verknüpft, das Feld ist als ungültig markiert.
+    const ungueltig =
+      html.match(/<(input|select)\b[^>]*aria-invalid="true"[^>]*>/g) ?? [];
+    expect(ungueltig).toHaveLength(2);
+    for (const feld of ungueltig) {
+      const ids = feld.match(/aria-describedby="([^"]+)"/)![1]!.split(' ');
+      const fehlerId = ids.find((i) => i.endsWith('-fehler'))!;
+      expect(html).toMatch(new RegExp(`id="${fehlerId}" role="alert"`));
+    }
+    // Die Meldung zur Tätigkeit steht direkt unter diesem Feld.
+    expect(t.indexOf('Tätigkeit angeben')).toBeLessThan(t.indexOf('Stunden *'));
   });
 
   it('zeigt die Behinderung nur bei Bedarf, die Art zum Antippen', () => {

@@ -4,6 +4,7 @@ import {
   ausBericht,
   berichtHash,
   berichtIdAusHash,
+  feldfehlerZuordnen,
   heute,
   ladeAuswahl,
   ladeListe,
@@ -17,6 +18,7 @@ import {
   mitStunde,
   NEU_HASH,
   nurNeueste,
+  ohneBehobene,
   ohneZeile,
   speichere,
   speichereUndGibFrei,
@@ -337,6 +339,56 @@ describe('Wiederfinden', () => {
       expect(zielAusHash(hash)).toEqual({ art: 'liste' });
     }
     expect(zielAusHash('#einladung=abc')).toBeNull();
+  });
+});
+
+describe('Fehler am Feld', () => {
+  let f = mitStunde(leeresFormular(), { id: 'm1', name: 'Mira' });
+  f = mitStunde(f, { id: 'm2', name: 'Emil' });
+  f = mitBehinderung(f);
+  const [s1, s2] = f.stunden.map((z) => z.id);
+  const b1 = f.behinderungen[0]!.id;
+  const felder = [
+    { pfad: 'projektId', meldung: 'Projekt auswählen' },
+    {
+      pfad: 'stunden.1.taetigkeit',
+      meldung: 'Stundenzeile 2: Tätigkeit angeben',
+    },
+    {
+      pfad: 'stunden.0.mitarbeiterId',
+      meldung: 'Stundenzeile 1: nicht wählbar',
+    },
+    { pfad: 'behinderungen.0.art', meldung: 'Behinderung 1: Art auswählen' },
+    { pfad: 'entfernt.0', meldung: 'Entfernte Zeile: ungültige ID' },
+  ];
+
+  it('ordnet Pfade den Zeilen über deren ID zu', () => {
+    expect(feldfehlerZuordnen(f, felder)).toEqual({
+      projektId: 'Projekt auswählen',
+      [`${s2}.taetigkeit`]: 'Stundenzeile 2: Tätigkeit angeben',
+      [s1!]: 'Stundenzeile 1: nicht wählbar',
+      [`${b1}.art`]: 'Behinderung 1: Art auswählen',
+      'entfernt.0': 'Entfernte Zeile: ungültige ID',
+    });
+  });
+
+  it('eine Änderung am Feld lässt nur dessen Meldung verschwinden', () => {
+    const fehler = feldfehlerZuordnen(f, felder);
+    const neu = mitAenderung(f, 'stunden', s2!, { taetigkeit: 'Schalung' });
+    expect(Object.keys(ohneBehobene(fehler, f, neu))).toEqual(
+      Object.keys(fehler).filter((k) => k !== `${s2}.taetigkeit`),
+    );
+    const projekt = { ...f, projektId: 'p1' };
+    expect(ohneBehobene(fehler, f, projekt)).not.toHaveProperty('projektId');
+  });
+
+  it('entfernte Zeilen nehmen ihre Meldungen mit, andere verrutschen nicht', () => {
+    const fehler = feldfehlerZuordnen(f, felder);
+    const ohneErste = ohneZeile(f, 'stunden', s1!);
+    const rest = ohneBehobene(fehler, f, ohneErste);
+    expect(rest).not.toHaveProperty(s1!);
+    // Die Meldung zur zweiten Zeile hängt weiter an genau dieser Zeile.
+    expect(rest[`${s2}.taetigkeit`]).toBe('Stundenzeile 2: Tätigkeit angeben');
   });
 });
 
