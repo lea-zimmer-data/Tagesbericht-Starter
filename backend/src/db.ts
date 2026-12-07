@@ -3,10 +3,15 @@ import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { z } from 'zod';
 
-export function createDb(databaseUrl: string, options: { max?: number } = {}) {
+export function createDb(
+  databaseUrl: string,
+  options: { max?: number; hinweiseStumm?: boolean } = {},
+) {
   const client = postgres(databaseUrl, {
     max: options.max ?? 5,
     connect_timeout: 5,
+    // Hinweise (NOTICE) wie „already exists, skipping“ sind keine Fehler.
+    ...(options.hinweiseStumm ? { onnotice: () => {} } : {}),
   });
   const db = drizzle(client);
 
