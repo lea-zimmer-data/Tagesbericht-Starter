@@ -209,7 +209,9 @@ export function Inhalt({
         {/* Nebenaufgabe der Bauleitung: zugeklappt unter der Arbeit. */}
         {!token && profil.rolle === 'bauleitung' && (
           <details style={{ ...karte, marginTop: abstand.gross }}>
-            <summary style={{ minHeight: 48, padding: '12px 0' }}>
+            <summary
+              style={{ minHeight: 48, width: '100%', padding: '12px 0' }}
+            >
               Nutzer einladen
             </summary>
             <EinladenForm />
