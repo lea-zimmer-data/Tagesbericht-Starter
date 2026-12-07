@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import {
-  Angemeldet,
+  Inhalt,
+  Kopf,
   App,
   LoginForm,
   labels,
@@ -22,7 +23,9 @@ describe('Health-Anzeige', () => {
         json: async () => ({ status: 'ok', datenbank: true }),
       })),
     );
-    expect(labels[state]).toBe('Datenbank erreichbar');
+    expect(state).toBe('erreichbar');
+    // Im Normalfall keine Technikmeldung.
+    expect(labels[state]).toBeNull();
   });
 
   it('zeigt "Datenbank nicht erreichbar", wenn datenbank:false', async () => {
@@ -31,7 +34,9 @@ describe('Health-Anzeige', () => {
         json: async () => ({ status: 'fehler', datenbank: false }),
       })),
     );
-    expect(labels[state]).toBe('Datenbank nicht erreichbar');
+    expect(labels[state]).toBe(
+      'Die Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.',
+    );
   });
 
   it('zeigt Fehler, wenn das Backend nicht antwortet', async () => {
@@ -40,11 +45,15 @@ describe('Health-Anzeige', () => {
         throw new Error('netzwerk');
       }),
     );
-    expect(labels[state]).toBe('Backend nicht erreichbar');
+    expect(labels[state]).toBe(
+      'Der Server ist gerade nicht erreichbar. Bitte später erneut versuchen.',
+    );
   });
 
-  it('zeigt beim Laden zuerst "Prüfe Status …"', () => {
-    expect(renderToString(<App />)).toContain('Prüfe Status …');
+  it('zeigt beim Laden keine Technikangabe', () => {
+    const html = renderToString(<App />);
+    expect(html).not.toMatch(/Datenbank|Backend|Prüfe Status/);
+    expect(html).toContain('Tagesbericht');
   });
 });
 
@@ -129,13 +138,40 @@ describe('Oberfläche', () => {
     expect(html).toContain('Anmelden');
   });
 
-  it('zeigt nach der Anmeldung Name, Rolle, Organisation und Abmelden', () => {
-    const html = renderToString(
-      <Angemeldet profil={profil} onLogout={() => {}} />,
+  it('zeigt nach der Anmeldung Organisation, Name, Rolle und die Hauptwege', () => {
+    const kopf = renderToString(<Kopf profil={profil} />).replace(
+      /<!-- -->/g,
+      '',
     );
-    expect(html).toContain('Henrike Sommerfeld');
-    expect(html).toContain('Bauleitung');
-    expect(html).toContain('Hochbau Morgenrot GmbH');
-    expect(html).toContain('Abmelden');
+    expect(kopf).toContain(
+      'Hochbau Morgenrot GmbH · Henrike Sommerfeld (Bauleitung)',
+    );
+    const html = renderToString(
+      <Inhalt
+        profil={profil}
+        token={null}
+        onLogin={() => {}}
+        onLogout={() => {}}
+        onEingeloest={() => {}}
+      />,
+    );
+    for (const weg of [
+      'Berichte',
+      'Neuer Bericht',
+      'Behinderungen',
+      'Abmelden',
+    ]) {
+      expect(html).toContain(weg);
+    }
+    // Einladen ist zugeklappt und steht unter der Arbeit.
+    expect(html.indexOf('<details')).toBeGreaterThan(
+      html.indexOf('<h2>Berichte</h2>'),
+    );
+  });
+
+  it('erklärt auf der Anmeldeseite, worum es geht', () => {
+    expect(renderToString(<LoginForm onLogin={() => {}} />)).toContain(
+      'Digitaler Tagesbericht für Baustellen',
+    );
   });
 });

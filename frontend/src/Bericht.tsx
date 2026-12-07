@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Behinderungen } from './Behinderungen';
 import { BerichtListe } from './BerichtListe';
-import { feld, karte, knopf, reihe, verweis } from './stil';
+import { farbe, feld, fehlertext, karte, knopf, reihe, verweis } from './stil';
 import {
   AUSWERTUNG_HASH,
   ausBericht,
@@ -458,7 +458,9 @@ const VERWERFEN = 'Nicht gespeicherte Eingaben verwerfen?';
 
 export function BerichtBereich({
   onUngespeichert,
+  onAbmelden,
 }: {
+  onAbmelden: () => void;
   /** Meldet, ob Eingaben verloren gehen könnten (z. B. beim Abmelden). */
   onUngespeichert: (ungespeichert: boolean) => void;
 }) {
@@ -652,7 +654,7 @@ export function BerichtBereich({
   const meldungen = (
     <>
       {fehler && (
-        <p role="alert" style={{ whiteSpace: 'pre-line', color: '#a30000' }}>
+        <p role="alert" style={fehlertext}>
           {fehler}
         </p>
       )}
@@ -667,6 +669,7 @@ export function BerichtBereich({
   if (formular && auswahl) {
     return (
       <section>
+        <Navigation aktiv={neu ? 'neu' : null} onAbmelden={onAbmelden} />
         <h2>Tagesbericht erfassen</h2>
         <fieldset
           disabled={sendet || laedt}
@@ -727,6 +730,7 @@ export function BerichtBereich({
   if (gelesen) {
     return (
       <section>
+        <Navigation aktiv={null} onAbmelden={onAbmelden} />
         <h2>Tagesbericht</h2>
         {meldungen}
         <BerichtLesen bericht={gelesen} />
@@ -740,7 +744,7 @@ export function BerichtBereich({
   if (auswertung) {
     return (
       <>
-        <Navigation aktiv="auswertung" />
+        <Navigation aktiv="auswertung" onAbmelden={onAbmelden} />
         {meldungen}
         {laedt && <p role="status">Lade …</p>}
         <Behinderungen
@@ -753,25 +757,29 @@ export function BerichtBereich({
 
   return (
     <section>
-      <Navigation aktiv="berichte" />
-      <h2>Tagesberichte</h2>
+      <Navigation aktiv="berichte" onAbmelden={onAbmelden} />
+      <h2>Berichte</h2>
       {meldungen}
       {laedt && <p role="status">Lade …</p>}
-      <p>
-        <a href={NEU_HASH} style={verweis}>
-          Neuer Bericht
-        </a>
-      </p>
       <BerichtListe filter={filter} onFilter={setFilter} />
     </section>
   );
 }
 
-/** Wechsel zwischen den beiden Seiten; die aktive ist kein Link. */
-export function Navigation({ aktiv }: { aktiv: 'berichte' | 'auswertung' }) {
+/** Hauptwege, auf jeder angemeldeten Seite; die aktive Seite ist kein Link. */
+export function Navigation({
+  aktiv,
+  onAbmelden,
+}: {
+  aktiv: 'berichte' | 'neu' | 'auswertung' | null;
+  onAbmelden: () => void;
+}) {
   const eintrag = (name: string, adresse: string, ist: boolean) =>
     ist ? (
-      <strong aria-current="page" style={{ ...verweis, color: 'inherit' }}>
+      <strong
+        aria-current="page"
+        style={{ ...verweis, color: farbe.flaeche, background: farbe.akzent }}
+      >
         {name}
       </strong>
     ) : (
@@ -781,11 +789,24 @@ export function Navigation({ aktiv }: { aktiv: 'berichte' | 'auswertung' }) {
     );
   return (
     <nav
-      aria-label="Bereiche"
-      style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}
+      aria-label="Hauptnavigation"
+      style={{
+        display: 'grid',
+        gridTemplateColumns: '1fr 1fr',
+        gap: 8,
+        marginBottom: 16,
+      }}
     >
-      {eintrag('Tagesberichte', '#', aktiv === 'berichte')}
+      {eintrag('Berichte', '#', aktiv === 'berichte')}
+      {eintrag('Neuer Bericht', NEU_HASH, aktiv === 'neu')}
       {eintrag('Behinderungen', AUSWERTUNG_HASH, aktiv === 'auswertung')}
+      <button
+        type="button"
+        style={{ ...verweis, textAlign: 'left' }}
+        onClick={onAbmelden}
+      >
+        Abmelden
+      </button>
     </nav>
   );
 }

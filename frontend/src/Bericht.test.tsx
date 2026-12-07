@@ -89,7 +89,9 @@ describe('Formular', () => {
   it('alle Bedienelemente sind mindestens 48 × 48 px', () => {
     const html =
       formular(voll()) +
-      renderToString(<BerichtBereich onUngespeichert={() => {}} />) +
+      renderToString(
+        <BerichtBereich onUngespeichert={() => {}} onAbmelden={() => {}} />,
+      ) +
       renderToString(<FreigabeFrage onJa={() => {}} onNein={() => {}} />);
     const elemente =
       html.match(/<(button|input|select|textarea)\b[^>]*>/g) ?? [];

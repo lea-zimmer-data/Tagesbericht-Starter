@@ -6,16 +6,28 @@ import {
   type FormEvent,
 } from 'react';
 import { BerichtBereich } from './Bericht';
-import { control, rolleLabels, type Rolle } from './common';
+import { rolleLabels, type Rolle } from './common';
+import {
+  abstand,
+  beschriftung,
+  farbe,
+  feld,
+  fehlertext,
+  karte,
+  knopf,
+} from './stil';
 import { EinladenForm, EinloesenForm, tokenFromHash } from './Einladung';
 
 export type State = 'laedt' | 'erreichbar' | 'nicht-erreichbar' | 'fehler';
 
-export const labels: Record<State, string> = {
-  laedt: 'Prüfe Status …',
-  erreichbar: 'Datenbank erreichbar',
-  'nicht-erreichbar': 'Datenbank nicht erreichbar',
-  fehler: 'Backend nicht erreichbar',
+/** Nur Störungen sind eine Meldung wert; im Normalfall bleibt die Zeile leer. */
+export const labels: Record<State, string | null> = {
+  laedt: null,
+  erreichbar: null,
+  'nicht-erreichbar':
+    'Die Datenbank ist gerade nicht erreichbar. Bitte später erneut versuchen.',
+  fehler:
+    'Der Server ist gerade nicht erreichbar. Bitte später erneut versuchen.',
 };
 
 export async function loadHealthState(
@@ -75,28 +87,18 @@ export async function logout(fetchFn: typeof fetch = fetch): Promise<void> {
   await fetchFn('/api/abmeldung', { method: 'POST' });
 }
 
-export function Angemeldet({
-  profil,
-  onLogout,
-}: {
-  profil: Profil;
-  onLogout: () => void;
-}) {
+/** Kopf jeder Seite: wer angemeldet ist und für welche Organisation. */
+export function Kopf({ profil }: { profil: Profil | null | undefined }) {
   return (
-    <section>
-      <p>
-        Angemeldet als <strong>{profil.name}</strong>
-      </p>
-      <dl>
-        <dt>Rolle</dt>
-        <dd>{rolleLabels[profil.rolle]}</dd>
-        <dt>Organisation</dt>
-        <dd>{profil.organisation.name}</dd>
-      </dl>
-      <button type="button" style={control} onClick={onLogout}>
-        Abmelden
-      </button>
-    </section>
+    <header style={{ padding: `${abstand.mittel}px 0` }}>
+      <h1 style={{ margin: 0, fontSize: '1.5rem' }}>Tagesbericht</h1>
+      {profil && (
+        <p style={{ margin: '4px 0 0', ...beschriftung }}>
+          {profil.organisation.name} · {profil.name} (
+          {rolleLabels[profil.rolle]})
+        </p>
+      )}
+    </header>
   );
 }
 
@@ -123,6 +125,10 @@ export function LoginForm({ onLogin }: { onLogin: (profil: Profil) => void }) {
     <form onSubmit={submit}>
       <h2>Anmelden</h2>
       <p>
+        Digitaler Tagesbericht für Baustellen: Stunden, Geräte, Material und
+        Behinderungen erfassen und wiederfinden. Demo mit erfundenen Daten.
+      </p>
+      <p>
         <label>
           E-Mail
           <br />
@@ -130,7 +136,7 @@ export function LoginForm({ onLogin }: { onLogin: (profil: Profil) => void }) {
             type="email"
             autoComplete="username"
             required
-            style={control}
+            style={feld}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
@@ -144,14 +150,18 @@ export function LoginForm({ onLogin }: { onLogin: (profil: Profil) => void }) {
             type="password"
             autoComplete="current-password"
             required
-            style={control}
+            style={feld}
             value={passwort}
             onChange={(e) => setPasswort(e.target.value)}
           />
         </label>
       </p>
-      {fehler && <p role="alert">{fehler}</p>}
-      <button type="submit" style={control} disabled={sendet}>
+      {fehler && (
+        <p role="alert" style={fehlertext}>
+          {fehler}
+        </p>
+      )}
+      <button type="submit" style={knopf} disabled={sendet}>
         Anmelden
       </button>
     </form>
@@ -177,10 +187,24 @@ export function Inhalt({
   if (profil) {
     return (
       <>
-        {token && <p role="alert">Zum Einlösen zuerst abmelden</p>}
-        <Angemeldet profil={profil} onLogout={onLogout} />
-        <BerichtBereich onUngespeichert={onUngespeichert} />
-        {!token && profil.rolle === 'bauleitung' && <EinladenForm />}
+        {token && (
+          <p role="alert" style={fehlertext}>
+            Zum Einlösen der Einladung zuerst abmelden.
+          </p>
+        )}
+        <BerichtBereich
+          onUngespeichert={onUngespeichert}
+          onAbmelden={onLogout}
+        />
+        {/* Nebenaufgabe der Bauleitung: zugeklappt unter der Arbeit. */}
+        {!token && profil.rolle === 'bauleitung' && (
+          <details style={{ ...karte, marginTop: abstand.gross }}>
+            <summary style={{ minHeight: 48, padding: '12px 0' }}>
+              Nutzer einladen
+            </summary>
+            <EinladenForm />
+          </details>
+        )}
       </>
     );
   }
@@ -249,26 +273,40 @@ export function App() {
   }
 
   return (
-    <main>
-      <h1>Tagesbericht-Starter</h1>
-      <p role="status">{labels[state]}</p>
-      {profil === undefined ? (
-        <p>Prüfe Anmeldung …</p>
-      ) : (
-        <>
-          {eingeloest && !token && (
-            <p role="status">Konto angelegt. Bitte anmelden.</p>
-          )}
-          <Inhalt
-            profil={profil}
-            token={token}
-            onLogin={angemeldet}
-            onLogout={abmelden}
-            onEingeloest={nachEinloesen}
-            onUngespeichert={merkeUngespeichert}
-          />
-        </>
-      )}
-    </main>
+    <div
+      style={{ minHeight: '100vh', background: farbe.seite, color: farbe.text }}
+    >
+      <main
+        style={{
+          maxWidth: 720,
+          margin: '0 auto',
+          padding: `0 16px ${abstand.gross}px`,
+        }}
+      >
+        <Kopf profil={profil} />
+        {labels[state] && (
+          <p role="alert" style={fehlertext}>
+            {labels[state]}
+          </p>
+        )}
+        {profil === undefined ? (
+          <p>Prüfe Anmeldung …</p>
+        ) : (
+          <>
+            {eingeloest && !token && (
+              <p role="status">Konto angelegt. Bitte anmelden.</p>
+            )}
+            <Inhalt
+              profil={profil}
+              token={token}
+              onLogin={angemeldet}
+              onLogout={abmelden}
+              onEingeloest={nachEinloesen}
+              onUngespeichert={merkeUngespeichert}
+            />
+          </>
+        )}
+      </main>
+    </div>
   );
 }

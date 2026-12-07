@@ -1,0 +1,56 @@
+/* Grundlage für alle Seiten (F-17). Farben stehen in stil.ts. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+}
+/* Lange Wörter (Projektnamen, Beschreibungen) brechen um statt überzustehen. */
+p,
+li,
+dt,
+dd,
+h1,
+h2,
+h3,
+td,
+th,
+a,
+strong,
+label {
+  overflow-wrap: anywhere;
+}
+dd {
+  margin: 0 0 8px;
+}
+button,
+select,
+input,
+textarea,
+summary {
+  font: inherit;
+}
+button,
+summary {
+  cursor: pointer;
+}
+/* Sichtbarer Fokus für die Bedienung mit der Tastatur. */
+:focus-visible {
+  outline: 3px solid #1a4f8b;
+  outline-offset: 2px;
+}

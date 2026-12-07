@@ -11,7 +11,7 @@ import {
   type Filterwerte,
   type ListenEintrag,
 } from './bericht-logik';
-import { feld, knopf, verweis } from './stil';
+import { fehlertext, feld, knopf, verweis } from './stil';
 
 export function FilterFelder({
   filter,
@@ -206,7 +206,7 @@ export function BerichtListe({
       {laedt && <p role="status">Lade …</p>}
       {fehler && (
         <>
-          <p role="alert" style={{ whiteSpace: 'pre-line', color: '#a30000' }}>
+          <p role="alert" style={fehlertext}>
             {fehler}
           </p>
           <button

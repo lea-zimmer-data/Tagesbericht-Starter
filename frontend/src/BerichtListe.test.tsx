@@ -76,7 +76,9 @@ it('alle Bedienelemente sind mindestens 48 × 48 px', () => {
   const html =
     filter() +
     renderToString(<Eintraege berichte={[eintrag]} />) +
-    renderToString(<BerichtBereich onUngespeichert={() => {}} />);
+    renderToString(
+      <BerichtBereich onUngespeichert={() => {}} onAbmelden={() => {}} />,
+    );
   const elemente =
     html.match(/<(a|button|input|select|summary)\b[^>]*>/g) ?? [];
   expect(elemente.length).toBeGreaterThan(10);

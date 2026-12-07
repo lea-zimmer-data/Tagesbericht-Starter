@@ -129,7 +129,7 @@ describe('Oberfläche', () => {
   it('zeigt mit Link das Einlösen, angemeldet nur den Hinweis', () => {
     expect(render(null, 't')).toContain('Einladung einlösen');
     const html = render(profil, 't');
-    expect(html).toContain('Zum Einlösen zuerst abmelden');
+    expect(html).toContain('Zum Einlösen der Einladung zuerst abmelden.');
     expect(html).toContain('Abmelden');
     expect(html).not.toContain('Konto anlegen');
   });
