@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { control, rolleLabels, type Rolle } from './common';
+import { rolleLabels, type Rolle } from './common';
+import { fehlertext, feld, knopf } from './stil';
 
 const PRAEFIX = '#einladung=';
 
@@ -106,12 +107,12 @@ export function EinladungLink({
           aria-label="Einladungslink"
           readOnly
           size={60}
-          style={{ ...control, maxWidth: '100%' }}
+          style={feld}
           value={link}
           onFocus={(e) => e.target.select()}
         />
       </p>
-      <button type="button" style={control} onClick={kopieren}>
+      <button type="button" style={knopf} onClick={kopieren}>
         Link kopieren
       </button>
       {kopiert !== null && (
@@ -157,7 +158,7 @@ export function EinladenForm() {
               type="email"
               autoComplete="off"
               required
-              style={control}
+              style={feld}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
@@ -168,7 +169,7 @@ export function EinladenForm() {
             Rolle
             <br />
             <select
-              style={control}
+              style={feld}
               value={rolle}
               onChange={(e) => setRolle(e.target.value as Rolle)}
             >
@@ -177,8 +178,12 @@ export function EinladenForm() {
             </select>
           </label>
         </p>
-        {fehler && <p role="alert">{fehler}</p>}
-        <button type="submit" style={control} disabled={sendet}>
+        {fehler && (
+          <p role="alert" style={fehlertext}>
+            {fehler}
+          </p>
+        )}
+        <button type="submit" style={knopf} disabled={sendet}>
           Einladen
         </button>
       </form>
@@ -233,7 +238,7 @@ export function EinloesenForm({
             autoComplete="name"
             required
             maxLength={200}
-            style={control}
+            style={feld}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
@@ -248,14 +253,18 @@ export function EinloesenForm({
             autoComplete="new-password"
             required
             minLength={12}
-            style={control}
+            style={feld}
             value={passwort}
             onChange={(e) => setPasswort(e.target.value)}
           />
         </label>
       </p>
-      {fehler && <p role="alert">{fehler}</p>}
-      <button type="submit" style={control} disabled={sendet}>
+      {fehler && (
+        <p role="alert" style={fehlertext}>
+          {fehler}
+        </p>
+      )}
+      <button type="submit" style={knopf} disabled={sendet}>
         Konto anlegen
       </button>
     </form>

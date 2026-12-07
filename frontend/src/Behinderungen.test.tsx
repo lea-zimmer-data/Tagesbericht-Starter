@@ -178,7 +178,9 @@ describe('Filter und Navigation', () => {
   });
 
   it('die aktive Seite ist kein Link', () => {
-    const html = renderToString(<Navigation aktiv="auswertung" />);
+    const html = renderToString(
+      <Navigation aktiv="auswertung" onAbmelden={() => {}} />,
+    );
     expect(html).toContain('href="#"');
     expect(html).not.toContain('href="#behinderungen"');
     expect(html).toContain('aria-current="page"');
@@ -198,7 +200,7 @@ describe('Filter und Navigation', () => {
         />,
       ) +
       renderToString(<Ergebnis auswertung={auswertung} />) +
-      renderToString(<Navigation aktiv="berichte" />);
+      renderToString(<Navigation aktiv="berichte" onAbmelden={() => {}} />);
     const elemente = html.match(/<(a|button|input|select)\b[^>]*>/g) ?? [];
     expect(elemente.length).toBeGreaterThan(6);
     for (const e of elemente) {

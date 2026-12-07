@@ -10,6 +10,7 @@ import { parseEnv, postgresUrl } from './config.js';
 import { createDb, withOrg, type Tx } from './db.js';
 import {
   benutzer,
+  berichtBehinderung,
   berichtStunde,
   mitarbeiter,
   organisation,
@@ -295,6 +296,8 @@ describe('Filter', () => {
         'erfasstVon',
         'eigener',
         'projekt',
+        'stundenSumme',
+        'behinderungen',
       ].sort(),
     );
   });
@@ -325,6 +328,64 @@ describe('Filter', () => {
     for (const url of ['/api/berichte', '/api/berichtsfilter']) {
       expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401);
     }
+  });
+});
+
+describe('Stundensumme und Behinderungen je Eintrag', () => {
+  it('zählen nur nicht entfernte Zeilen', async () => {
+    const id = await als(m1, async (tx) => {
+      const [kopf] = await tx
+        .insert(tagesbericht)
+        .values({
+          orgId,
+          projektId: projekte[0]!,
+          berichtsdatum: '2030-01-02',
+          erfasstVon: m1.id,
+        })
+        .returning();
+      const zeile = { orgId, tagesberichtId: kopf!.id, taetigkeit: 'x' };
+      await tx.insert(berichtStunde).values([
+        { ...zeile, mitarbeiterId: personen[0]!, stunden: '7.5' },
+        { ...zeile, mitarbeiterId: personen[1]!, stunden: '1.25' },
+        // Entfernt: zählt nicht.
+        {
+          ...zeile,
+          mitarbeiterId: personen[2]!,
+          stunden: '9',
+          entferntAm: new Date(),
+        },
+      ]);
+      const behinderung = {
+        orgId,
+        tagesberichtId: kopf!.id,
+        art: 'wetter' as const,
+        ausfallstunden: '1',
+        betroffenePersonen: 1,
+        beschreibung: 'Regen',
+      };
+      await tx
+        .insert(berichtBehinderung)
+        .values([
+          behinderung,
+          behinderung,
+          { ...behinderung, entferntAm: new Date() },
+        ]);
+      return kopf!.id;
+    });
+    for (const p of [m1, bauleitung]) {
+      const res = await abruf(p, { von: '2030-01-02', bis: '2030-01-02' });
+      expect(res.json().berichte).toEqual([
+        expect.objectContaining({ id, stundenSumme: 8.75, behinderungen: 2 }),
+      ]);
+    }
+    // Ohne Zeilen: 0 und 0.
+    const leer = await bericht(m1, '2030-01-03', projekte[0]!, []);
+    const res = await abruf(m1, { von: '2030-01-03', bis: '2030-01-03' });
+    expect(res.json().berichte).toEqual([
+      expect.objectContaining({ id: leer, stundenSumme: 0, behinderungen: 0 }),
+    ]);
+    // Wer den Bericht nicht sieht, bekommt auch die Summen nicht.
+    expect(await ids(m2, { von: '2030-01-02', bis: '2030-01-02' })).toEqual([]);
   });
 });
 

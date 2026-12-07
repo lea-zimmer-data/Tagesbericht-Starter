@@ -89,7 +89,9 @@ describe('Formular', () => {
   it('alle Bedienelemente sind mindestens 48 × 48 px', () => {
     const html =
       formular(voll()) +
-      renderToString(<BerichtBereich onUngespeichert={() => {}} />) +
+      renderToString(
+        <BerichtBereich onUngespeichert={() => {}} onAbmelden={() => {}} />,
+      ) +
       renderToString(<FreigabeFrage onJa={() => {}} onNein={() => {}} />);
     const elemente =
       html.match(/<(button|input|select|textarea)\b[^>]*>/g) ?? [];
@@ -110,38 +112,109 @@ describe('Rückfrage und Leseansicht', () => {
     expect(html).toContain('Abbrechen');
   });
 
-  it('zeigt den freigegebenen Bericht ohne Eingabefelder', () => {
-    const bericht: Bericht = {
-      id: 'x',
-      status: 'freigegeben',
-      eigener: true,
-      erfasstVon: 'Jonas Kerber',
-      freigegebenAm: '2026-11-30T15:00:00.000Z',
-      projektId: 'p1',
-      projekt: { nummer: 'M-1', name: 'Haus A', waehlbar: true },
-      berichtsdatum: '2026-11-30',
-      wetterText: null,
-      temperaturC: 0,
-      bemerkung: null,
-      vorkommnisse: null,
-      stunden: [],
-      geraete: [],
-      material: [],
-      behinderungen: [
-        {
-          id: 'b',
-          art: 'leitungsfund',
-          ausfallstunden: 1.5,
-          betroffenePersonen: 4,
-          beschreibung: 'Kabel',
-        },
-      ],
-    };
-    const html = renderToString(<BerichtLesen bericht={bericht} />);
-    for (const text of ['30.11.2026', 'Leitungsfund', '1,5', 'freigegeben']) {
-      expect(html).toContain(text);
+  const gelesen: Bericht = {
+    id: 'x',
+    status: 'freigegeben',
+    eigener: true,
+    erfasstVon: 'Jonas Kerber',
+    freigegebenAm: '2026-11-30T15:00:00.000Z',
+    projektId: 'p1',
+    projekt: { nummer: 'M-1', name: 'Haus A', waehlbar: false },
+    berichtsdatum: '2026-11-30',
+    wetterText: null,
+    temperaturC: 0,
+    bemerkung: null,
+    vorkommnisse: null,
+    stunden: [
+      {
+        id: 's1',
+        mitarbeiterId: 'm',
+        mitarbeiterName: 'Mira Albrecht',
+        waehlbar: true,
+        taetigkeit: 'Schalung',
+        stunden: 7.5,
+        zuschlagArt: null,
+      },
+      {
+        id: 's2',
+        mitarbeiterId: 'm2',
+        mitarbeiterName: 'Rosa Tannhoff',
+        waehlbar: false,
+        taetigkeit: 'Bewehrung',
+        stunden: 1.25,
+        zuschlagArt: 'Überstunden',
+      },
+    ],
+    geraete: [],
+    material: [{ id: 'a', bezeichnung: 'Beton', menge: 3.5, einheit: 'm3' }],
+    behinderungen: [
+      {
+        id: 'b',
+        art: 'leitungsfund',
+        ausfallstunden: 1.5,
+        betroffenePersonen: 4,
+        beschreibung: 'Kabel',
+      },
+    ],
+  };
+  const lesen = (b: Bericht) =>
+    renderToString(<BerichtLesen bericht={b} />)
+      .replace(/<!-- -->/g, '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ');
+
+  it('beschriftet jeden Wert und nennt leere Abschnitte', () => {
+    const t = lesen(gelesen);
+    for (const teil of [
+      'Datum: Mo., 30.11.2026',
+      'Baustelle: M-1 Haus A (archiviert)',
+      'Erfasst von: Ihnen',
+      'Status: Freigegeben',
+      'Wetter: nicht angegeben',
+      'Temperatur: 0 °C',
+      'Summe: 8,75 h',
+      'Mitarbeiter: Mira Albrecht',
+      'Tätigkeit: Schalung',
+      'Stunden: 7,5 h',
+      'Zuschlag: keiner',
+      'Mitarbeiter: Rosa Tannhoff (nicht mehr aktiv)',
+      'Zuschlag: Überstunden',
+      'Geräte Nichts erfasst',
+      'Bezeichnung: Beton',
+      'Menge: 3,5',
+      'Einheit: m3',
+      'Bemerkung Nichts erfasst',
+      'Vorkommnisse Nichts erfasst',
+      'Art: Leitungsfund',
+      'Dauer der Unterbrechung: 1,5 h',
+      'Betroffene Personen: 4',
+      'Beschreibung: Kabel',
+    ]) {
+      expect(t).toContain(teil);
     }
-    expect(html).not.toMatch(/<(input|select|textarea|button)/);
+    expect(t).not.toContain('–');
+  });
+
+  it('sagt, warum der Bericht nur zu lesen ist', () => {
+    expect(lesen(gelesen)).toMatch(
+      /Freigegeben am 30\.11\.2026, \d\d:00 Uhr\. Der Bericht ist nicht mehr änderbar\./,
+    );
+    expect(
+      lesen({
+        ...gelesen,
+        status: 'entwurf',
+        eigener: false,
+        freigegebenAm: null,
+      }),
+    ).toContain(
+      'Entwurf von Jonas Kerber. Nur Jonas Kerber kann ihn bearbeiten und freigeben.',
+    );
+  });
+
+  it('enthält keine Eingabefelder', () => {
+    expect(renderToString(<BerichtLesen bericht={gelesen} />)).not.toMatch(
+      /<(input|select|textarea|button)/,
+    );
   });
 
   it('beide Rollen können erfassen', () => {

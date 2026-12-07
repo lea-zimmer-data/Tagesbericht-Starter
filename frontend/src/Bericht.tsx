@@ -1,13 +1,23 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Behinderungen } from './Behinderungen';
 import { BerichtListe } from './BerichtListe';
-import { feld, karte, knopf, reihe, verweis } from './stil';
+import {
+  beschriftung,
+  farbe,
+  feld,
+  fehlertext,
+  hinweiskasten,
+  karte,
+  knopf,
+  reihe,
+  verweis,
+} from './stil';
 import {
   AUSWERTUNG_HASH,
   ausBericht,
   behinderungArten,
   berichtHash,
-  datumDe,
+  datumMitTag,
   ladeAuswahl,
   ladeBericht,
   leeresFormular,
@@ -24,6 +34,7 @@ import {
   nurNeueste,
   speichereUndGibFrei,
   statusNamen,
+  stundenDe,
   zielAusHash,
   type Auswahl,
   type BehinderungArt,
@@ -371,60 +382,149 @@ export function BerichtFormular({
 
 const de = (n: number) => n.toLocaleString('de-DE');
 
+/** Beschrifteter Wert. Fehlt er, steht dort „nicht angegeben“. */
+function Wert({ name, children }: { name: string; children: ReactNode }) {
+  const leer = children === null || children === undefined || children === '';
+  return (
+    <div>
+      <span style={beschriftung}>{name}: </span>
+      {leer ? <span style={beschriftung}>nicht angegeben</span> : children}
+    </div>
+  );
+}
+
+/** Abschnitt mit Überschrift; ohne Inhalt steht dort „Nichts erfasst“. */
+function Abschnitt({
+  titel,
+  anzahl,
+  children,
+}: {
+  titel: string;
+  anzahl: number;
+  children: ReactNode;
+}) {
+  return (
+    <section>
+      <h3>{titel}</h3>
+      {anzahl === 0 ? <p style={beschriftung}>Nichts erfasst</p> : children}
+    </section>
+  );
+}
+
+const zeitDe = (iso: string) =>
+  new Date(iso).toLocaleString('de-DE', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+/** Warum der Bericht nur zu lesen ist. */
+function LeseHinweis({ bericht: b }: { bericht: Bericht }) {
+  if (b.status === 'freigegeben') {
+    return (
+      <p style={hinweiskasten}>
+        Freigegeben
+        {b.freigegebenAm && ` am ${zeitDe(b.freigegebenAm)} Uhr`}. Der Bericht
+        ist nicht mehr änderbar.
+      </p>
+    );
+  }
+  if (b.status === 'entwurf' && !b.eigener) {
+    return (
+      <p style={hinweiskasten}>
+        Entwurf von {b.erfasstVon}. Nur {b.erfasstVon} kann ihn bearbeiten und
+        freigeben.
+      </p>
+    );
+  }
+  if (b.status === 'storniert') {
+    return (
+      <p style={hinweiskasten}>Storniert. Der Bericht zählt nicht mehr.</p>
+    );
+  }
+  return null;
+}
+
 export function BerichtLesen({ bericht: b }: { bericht: Bericht }) {
+  const summe = b.stunden.reduce((s, z) => s + z.stunden, 0);
   return (
     <article>
-      <dl>
-        <dt>Status</dt>
-        <dd>
-          {statusNamen[b.status]}
-          {b.freigegebenAm &&
-            ` am ${new Date(b.freigegebenAm).toLocaleString('de-DE')}`}
-        </dd>
-        <dt>Erfasst von</dt>
-        <dd>{b.erfasstVon}</dd>
-        <dt>Projekt</dt>
-        <dd>
+      <LeseHinweis bericht={b} />
+      <div style={karte}>
+        <Wert name="Datum">{datumMitTag(b.berichtsdatum)}</Wert>
+        <Wert name="Baustelle">
           {b.projekt.nummer} {b.projekt.name}
-        </dd>
-        <dt>Datum</dt>
-        <dd>{datumDe(b.berichtsdatum)}</dd>
-        <dt>Wetter</dt>
-        <dd>
-          {b.wetterText ?? '–'}
-          {b.temperaturC !== null && `, ${de(b.temperaturC)} °C`}
-        </dd>
-        <dt>Stunden</dt>
+          {!b.projekt.waehlbar && ' (archiviert)'}
+        </Wert>
+        <Wert name="Erfasst von">{b.eigener ? 'Ihnen' : b.erfasstVon}</Wert>
+        <Wert name="Status">{statusNamen[b.status]}</Wert>
+        <Wert name="Wetter">{b.wetterText}</Wert>
+        <Wert name="Temperatur">
+          {b.temperaturC === null ? null : `${de(b.temperaturC)} °C`}
+        </Wert>
+      </div>
+
+      <Abschnitt titel="Stunden" anzahl={b.stunden.length}>
+        <p>
+          <strong>Summe: {stundenDe(summe)}</strong>
+        </p>
         {b.stunden.map((z) => (
-          <dd key={z.id}>
-            {z.mitarbeiterName}: {z.taetigkeit}, {de(z.stunden)} h
-            {z.zuschlagArt && `, ${z.zuschlagArt}`}
-          </dd>
+          <div key={z.id} style={karte}>
+            <Wert name="Mitarbeiter">
+              {z.mitarbeiterName}
+              {!z.waehlbar && ' (nicht mehr aktiv)'}
+            </Wert>
+            <Wert name="Tätigkeit">{z.taetigkeit}</Wert>
+            <Wert name="Stunden">{stundenDe(z.stunden)}</Wert>
+            <Wert name="Zuschlag">{z.zuschlagArt ?? 'keiner'}</Wert>
+          </div>
         ))}
-        <dt>Geräte</dt>
+      </Abschnitt>
+
+      <Abschnitt titel="Geräte" anzahl={b.geraete.length}>
         {b.geraete.map((z) => (
-          <dd key={z.id}>
-            {z.geraetName}: {de(z.stunden)} h
-          </dd>
+          <div key={z.id} style={karte}>
+            <Wert name="Gerät">
+              {z.geraetName}
+              {!z.waehlbar && ' (nicht mehr aktiv)'}
+            </Wert>
+            <Wert name="Einsatz">{stundenDe(z.stunden)}</Wert>
+          </div>
         ))}
-        <dt>Material</dt>
+      </Abschnitt>
+
+      <Abschnitt titel="Material" anzahl={b.material.length}>
         {b.material.map((z) => (
-          <dd key={z.id}>
-            {z.bezeichnung}: {de(z.menge)} {z.einheit}
-          </dd>
+          <div key={z.id} style={karte}>
+            <Wert name="Bezeichnung">{z.bezeichnung}</Wert>
+            <Wert name="Menge">{de(z.menge)}</Wert>
+            <Wert name="Einheit">{z.einheit}</Wert>
+          </div>
         ))}
-        <dt>Bemerkung</dt>
-        <dd style={{ whiteSpace: 'pre-wrap' }}>{b.bemerkung ?? '–'}</dd>
-        <dt>Vorkommnisse</dt>
-        <dd style={{ whiteSpace: 'pre-wrap' }}>{b.vorkommnisse ?? '–'}</dd>
-        <dt>Behinderungen</dt>
+      </Abschnitt>
+
+      <Abschnitt titel="Bemerkung" anzahl={b.bemerkung ? 1 : 0}>
+        <p style={{ whiteSpace: 'pre-wrap' }}>{b.bemerkung}</p>
+      </Abschnitt>
+
+      <Abschnitt titel="Vorkommnisse" anzahl={b.vorkommnisse ? 1 : 0}>
+        <p style={{ whiteSpace: 'pre-wrap' }}>{b.vorkommnisse}</p>
+      </Abschnitt>
+
+      <Abschnitt titel="Behinderungen" anzahl={b.behinderungen.length}>
         {b.behinderungen.map((z) => (
-          <dd key={z.id}>
-            {behinderungArten[z.art]}: {de(z.ausfallstunden)} h,{' '}
-            {z.betroffenePersonen} Personen, {z.beschreibung}
-          </dd>
+          <div key={z.id} style={karte}>
+            <Wert name="Art">{behinderungArten[z.art]}</Wert>
+            <Wert name="Dauer der Unterbrechung">
+              {stundenDe(z.ausfallstunden)}
+            </Wert>
+            <Wert name="Betroffene Personen">{z.betroffenePersonen}</Wert>
+            <Wert name="Beschreibung">{z.beschreibung}</Wert>
+          </div>
         ))}
-      </dl>
+      </Abschnitt>
     </article>
   );
 }
@@ -458,7 +558,9 @@ const VERWERFEN = 'Nicht gespeicherte Eingaben verwerfen?';
 
 export function BerichtBereich({
   onUngespeichert,
+  onAbmelden,
 }: {
+  onAbmelden: () => void;
   /** Meldet, ob Eingaben verloren gehen könnten (z. B. beim Abmelden). */
   onUngespeichert: (ungespeichert: boolean) => void;
 }) {
@@ -652,7 +754,7 @@ export function BerichtBereich({
   const meldungen = (
     <>
       {fehler && (
-        <p role="alert" style={{ whiteSpace: 'pre-line', color: '#a30000' }}>
+        <p role="alert" style={fehlertext}>
           {fehler}
         </p>
       )}
@@ -667,6 +769,7 @@ export function BerichtBereich({
   if (formular && auswahl) {
     return (
       <section>
+        <Navigation aktiv={neu ? 'neu' : null} onAbmelden={onAbmelden} />
         <h2>Tagesbericht erfassen</h2>
         <fieldset
           disabled={sendet || laedt}
@@ -727,6 +830,7 @@ export function BerichtBereich({
   if (gelesen) {
     return (
       <section>
+        <Navigation aktiv={null} onAbmelden={onAbmelden} />
         <h2>Tagesbericht</h2>
         {meldungen}
         <BerichtLesen bericht={gelesen} />
@@ -740,7 +844,7 @@ export function BerichtBereich({
   if (auswertung) {
     return (
       <>
-        <Navigation aktiv="auswertung" />
+        <Navigation aktiv="auswertung" onAbmelden={onAbmelden} />
         {meldungen}
         {laedt && <p role="status">Lade …</p>}
         <Behinderungen
@@ -753,25 +857,29 @@ export function BerichtBereich({
 
   return (
     <section>
-      <Navigation aktiv="berichte" />
-      <h2>Tagesberichte</h2>
+      <Navigation aktiv="berichte" onAbmelden={onAbmelden} />
+      <h2>Berichte</h2>
       {meldungen}
       {laedt && <p role="status">Lade …</p>}
-      <p>
-        <a href={NEU_HASH} style={verweis}>
-          Neuer Bericht
-        </a>
-      </p>
       <BerichtListe filter={filter} onFilter={setFilter} />
     </section>
   );
 }
 
-/** Wechsel zwischen den beiden Seiten; die aktive ist kein Link. */
-export function Navigation({ aktiv }: { aktiv: 'berichte' | 'auswertung' }) {
+/** Hauptwege, auf jeder angemeldeten Seite; die aktive Seite ist kein Link. */
+export function Navigation({
+  aktiv,
+  onAbmelden,
+}: {
+  aktiv: 'berichte' | 'neu' | 'auswertung' | null;
+  onAbmelden: () => void;
+}) {
   const eintrag = (name: string, adresse: string, ist: boolean) =>
     ist ? (
-      <strong aria-current="page" style={{ ...verweis, color: 'inherit' }}>
+      <strong
+        aria-current="page"
+        style={{ ...verweis, color: farbe.flaeche, background: farbe.akzent }}
+      >
         {name}
       </strong>
     ) : (
@@ -781,11 +889,24 @@ export function Navigation({ aktiv }: { aktiv: 'berichte' | 'auswertung' }) {
     );
   return (
     <nav
-      aria-label="Bereiche"
-      style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}
+      aria-label="Hauptnavigation"
+      style={{
+        display: 'grid',
+        gridTemplateColumns: '1fr 1fr',
+        gap: 8,
+        marginBottom: 16,
+      }}
     >
-      {eintrag('Tagesberichte', '#', aktiv === 'berichte')}
+      {eintrag('Berichte', '#', aktiv === 'berichte')}
+      {eintrag('Neuer Bericht', NEU_HASH, aktiv === 'neu')}
       {eintrag('Behinderungen', AUSWERTUNG_HASH, aktiv === 'auswertung')}
+      <button
+        type="button"
+        style={{ ...verweis, textAlign: 'left' }}
+        onClick={onAbmelden}
+      >
+        Abmelden
+      </button>
     </nav>
   );
 }

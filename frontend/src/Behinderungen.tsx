@@ -14,7 +14,7 @@ import {
   type AuswertungsFilter,
   type Filterwerte,
 } from './bericht-logik';
-import { feld, karte, knopf, verweis } from './stil';
+import { fehlertext, feld, karte, knopf, verweis } from './stil';
 
 // Waagerechte Balken: Die Beschriftung passt auch auf schmale Bildschirme.
 // Die Grafik skaliert über viewBox auf die verfügbare Breite.
@@ -332,7 +332,7 @@ export function Behinderungen({
       {laedt && <p role="status">Lade …</p>}
       {fehler && (
         <>
-          <p role="alert" style={{ whiteSpace: 'pre-line', color: '#a30000' }}>
+          <p role="alert" style={fehlertext}>
             {fehler}
           </p>
           <button type="button" style={knopf} onClick={() => void laden()}>

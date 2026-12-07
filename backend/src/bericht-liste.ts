@@ -11,6 +11,7 @@ import {
 } from './filter-bausteine.js';
 import {
   benutzer,
+  berichtBehinderungAktiv,
   berichtStatus,
   berichtStundeAktiv,
   mitarbeiter,
@@ -68,6 +69,10 @@ export async function ladeListe(
       status: tagesbericht.status,
       erfasstVonId: tagesbericht.erfasstVon,
       erfasstVon: benutzer.name,
+      // Aus den Sichten: entfernte Zeilen zählen nicht. PostgreSQL rechnet
+      // diese Unterabfragen erst nach LIMIT, also nur für die 25 Einträge.
+      stundenSumme: sql<string>`(select coalesce(sum(${berichtStundeAktiv.stunden}), 0) from ${berichtStundeAktiv} where ${berichtStundeAktiv.tagesberichtId} = ${tagesbericht.id})`,
+      behinderungen: sql<number>`(select count(*)::int from ${berichtBehinderungAktiv} where ${berichtBehinderungAktiv.tagesberichtId} = ${tagesbericht.id})`,
       projekt: {
         nummer: projekt.nummer,
         name: projekt.name,
@@ -106,6 +111,7 @@ export async function ladeListe(
   return {
     berichte: seite.map(({ erfasstVonId, projekt: p, ...b }) => ({
       ...b,
+      stundenSumme: Number(b.stundenSumme),
       eigener: erfasstVonId === benutzerId,
       projekt: {
         nummer: p.nummer,
