@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Behinderungen } from './Behinderungen';
 import { BerichtListe } from './BerichtListe';
 import { feld, karte, knopf, reihe, verweis } from './stil';
 import {
+  AUSWERTUNG_HASH,
   ausBericht,
   behinderungArten,
   berichtHash,
@@ -9,6 +11,7 @@ import {
   ladeAuswahl,
   ladeBericht,
   leeresFormular,
+  leererAuswertungsFilter,
   leererFilter,
   mitAenderung,
   mitBehinderung,
@@ -25,6 +28,7 @@ import {
   type Auswahl,
   type BehinderungArt,
   type Bericht,
+  type AuswertungsFilter,
   type Ergebnis,
   type Filter,
   type Formular,
@@ -472,6 +476,11 @@ export function BerichtBereich({
   const [laedt, setLaedt] = useState(false);
   // Hier statt in der Liste, damit Filter das Öffnen eines Berichts überstehen.
   const [filter, setFilter] = useState<Filter>(leererFilter);
+  const [auswertungsFilter, setAuswertungsFilter] = useState<AuswertungsFilter>(
+    leererAuswertungsFilter,
+  );
+  // Behinderungsübersicht statt Berichtsliste.
+  const [auswertung, setAuswertung] = useState(false);
   const [neueste] = useState(nurNeueste);
 
   useEffect(() => {
@@ -497,7 +506,7 @@ export function BerichtBereich({
   /** Adresse zu dem, was gerade zu sehen ist. */
   function gezeigteAdresse(): string {
     const id = gelesen?.id ?? formular?.id;
-    if (!id) return window.location.pathname;
+    if (!id) return auswertung ? AUSWERTUNG_HASH : window.location.pathname;
     return neu ? NEU_HASH : berichtHash(id);
   }
 
@@ -507,6 +516,7 @@ export function BerichtBereich({
     const offen = gelesen?.id ?? formular?.id;
     if (ziel.art === 'bericht' ? ziel.id === offen && !neu : false) return;
     if (ziel.art === 'neu' && neu) return;
+    if (ziel.art === 'auswertung' && auswertung && !offen) return;
     // Beim Senden bleiben, sonst landete die Antwort in der falschen Ansicht.
     if (sendet || (geaendert && !window.confirm(VERWERFEN))) {
       window.history.pushState(null, '', gezeigteAdresse());
@@ -514,7 +524,7 @@ export function BerichtBereich({
     }
     if (ziel.art === 'bericht') void oeffnen(ziel.id);
     else if (ziel.art === 'neu') void beginnen();
-    else zurListe();
+    else zurListe(ziel.art === 'auswertung');
   }
 
   function zeigen(bericht: Bericht) {
@@ -569,7 +579,8 @@ export function BerichtBereich({
     setFormular(leeresFormular());
   }
 
-  function zurListe() {
+  function zurListe(zurAuswertung = false) {
+    setAuswertung(zurAuswertung);
     // Eine noch laufende Antwort zum Öffnen verfällt.
     void neueste(Promise.resolve());
     setLaedt(false);
@@ -585,8 +596,12 @@ export function BerichtBereich({
 
   function schliessen() {
     if (geaendert && !window.confirm(VERWERFEN)) return;
-    window.history.pushState(null, '', window.location.pathname);
-    zurListe();
+    window.history.pushState(
+      null,
+      '',
+      auswertung ? AUSWERTUNG_HASH : window.location.pathname,
+    );
+    zurListe(auswertung);
   }
 
   function aendern(f: Formular) {
@@ -722,8 +737,23 @@ export function BerichtBereich({
     );
   }
 
+  if (auswertung) {
+    return (
+      <>
+        <Navigation aktiv="auswertung" />
+        {meldungen}
+        {laedt && <p role="status">Lade …</p>}
+        <Behinderungen
+          filter={auswertungsFilter}
+          onFilter={setAuswertungsFilter}
+        />
+      </>
+    );
+  }
+
   return (
     <section>
+      <Navigation aktiv="berichte" />
       <h2>Tagesberichte</h2>
       {meldungen}
       {laedt && <p role="status">Lade …</p>}
@@ -734,5 +764,28 @@ export function BerichtBereich({
       </p>
       <BerichtListe filter={filter} onFilter={setFilter} />
     </section>
+  );
+}
+
+/** Wechsel zwischen den beiden Seiten; die aktive ist kein Link. */
+export function Navigation({ aktiv }: { aktiv: 'berichte' | 'auswertung' }) {
+  const eintrag = (name: string, adresse: string, ist: boolean) =>
+    ist ? (
+      <strong aria-current="page" style={{ ...verweis, color: 'inherit' }}>
+        {name}
+      </strong>
+    ) : (
+      <a href={adresse} style={verweis}>
+        {name}
+      </a>
+    );
+  return (
+    <nav
+      aria-label="Bereiche"
+      style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}
+    >
+      {eintrag('Tagesberichte', '#', aktiv === 'berichte')}
+      {eintrag('Behinderungen', AUSWERTUNG_HASH, aktiv === 'auswertung')}
+    </nav>
   );
 }

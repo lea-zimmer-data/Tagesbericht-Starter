@@ -9,6 +9,7 @@ import {
   BerichtFehler,
   nichtGefunden,
 } from './bericht-fehler.js';
+import { auswertungFilter, ladeAuswertung } from './behinderung-auswertung.js';
 import { ladeFilterwerte, ladeListe, listenFilter } from './bericht-liste.js';
 import { ladeAuswahl, ladeBericht, ladeKopf } from './bericht-lesen.js';
 import {
@@ -42,6 +43,18 @@ export async function berichtRoutes(app: FastifyInstance) {
   app.get('/berichtsfilter', (request) =>
     request.mandant!.run(ladeFilterwerte),
   );
+
+  app.get('/behinderungen', async (request) => {
+    const filter = auswertungFilter.safeParse(request.query);
+    if (!filter.success) {
+      const felder = eingabeFehler(filter.error);
+      throw new BerichtFehler(400, felder[0]!.meldung, felder);
+    }
+    const { rolle, run } = request.mandant!;
+    const auswertung = await run((tx) => ladeAuswertung(tx, filter.data));
+    // Mitarbeiter sehen per RLS nur eigene Berichte, also auch nur deren Summen.
+    return { ...auswertung, nurEigene: rolle === 'mitarbeiter' };
+  });
 
   app.get('/berichte', (request) => {
     const filter = listenFilter.safeParse(request.query);

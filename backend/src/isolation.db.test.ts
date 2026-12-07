@@ -521,6 +521,50 @@ function berichtslisteFall(method: 'GET' | 'HEAD'): Isolationsfall {
   };
 }
 
+function auswertungFall(method: 'GET' | 'HEAD'): Isolationsfall {
+  const url = '/api/behinderungen';
+  const auswertung = (cookie: string, query: Record<string, string>) =>
+    anfrage(cookie, { method, url, query });
+  return {
+    // Fremde IDs im Filter: 200 mit leerer Auswertung wie bei einer
+    // unbekannten ID.
+    async angriff() {
+      const antworten: Antwort[] = [];
+      for (const { cookie } of [a.bauleitung, a.mitarbeiter]) {
+        const ohne = await auswertung(cookie, {
+          orgId: b.orgId,
+          org_id: b.orgId,
+          berichtId: b.ap.bericht,
+        });
+        expect(ohne.statusCode).toBe(200);
+        antworten.push(ohne);
+        const fremd = await auswertung(cookie, { projektId: b.ap.projekt });
+        const unbekannt = await auswertung(cookie, {
+          projektId: await neueId(),
+        });
+        expect(fremd.statusCode).toBe(200);
+        expect(fremd.body).toBe(unbekannt.body);
+        antworten.push(fremd);
+      }
+      for (const cookie of await gemischteCookies()) {
+        const res = await auswertung(cookie, {});
+        expect(res.statusCode).toBe(401);
+        antworten.push(res);
+      }
+      return antworten;
+    },
+    // Die Behinderung von B steht in einem Entwurf; freigegeben wird sie erst
+    // durch die Kontrolle von POST /api/berichte/:id/freigabe. Hier genügt,
+    // dass B die eigene Auswertung abrufen kann.
+    async kontrolle() {
+      const res = await auswertung(b.bauleitung.cookie, {
+        projektId: b.ap.projekt,
+      });
+      expect(res.statusCode).toBe(200);
+    },
+  };
+}
+
 const neueEmail = `neu-${randomUUID()}@isolation.example`;
 
 // Jede Route, die Daten einer Organisation liest oder schreibt. Adressiert sie
@@ -533,6 +577,8 @@ const isolationsfaelle: Record<string, Isolationsfall> = {
   'HEAD /api/auswahl': auswahlFall('HEAD'),
   'GET /api/berichtsfilter': filterwerteFall('GET'),
   'HEAD /api/berichtsfilter': filterwerteFall('HEAD'),
+  'GET /api/behinderungen': auswertungFall('GET'),
+  'HEAD /api/behinderungen': auswertungFall('HEAD'),
   'GET /api/berichte': berichtslisteFall('GET'),
   'HEAD /api/berichte': berichtslisteFall('HEAD'),
   'GET /api/berichte/:id': berichtLesenFall('GET'),

@@ -505,13 +505,18 @@ export const berichtHash = (id: string) => PRAEFIX + id;
 /** Adresse eines noch nie gespeicherten Berichts. */
 export const NEU_HASH = '#neuer-bericht';
 
-export type Ziel = { art: 'liste' | 'neu' } | { art: 'bericht'; id: string };
+export type Ziel =
+  { art: 'liste' | 'neu' | 'auswertung' } | { art: 'bericht'; id: string };
+
+/** Adresse der Behinderungsübersicht. */
+export const AUSWERTUNG_HASH = '#behinderungen';
 
 /** Was die Adresse zeigt. null: gehört nicht hierher (Einladungslink). */
 export function zielAusHash(hash: string): Ziel | null {
   const id = berichtIdAusHash(hash);
   if (id) return { art: 'bericht', id };
   if (hash === NEU_HASH) return { art: 'neu' };
+  if (hash === AUSWERTUNG_HASH) return { art: 'auswertung' };
   return hash.startsWith('#einladung=') ? null : { art: 'liste' };
 }
 
@@ -599,3 +604,87 @@ export function nurNeueste() {
     return meine === letzte ? wert : null;
   };
 }
+
+// --- Behinderungsübersicht (F-16) ---
+
+export interface Summe {
+  anzahl: number;
+  ausfallstunden: number;
+  personenstunden: number;
+}
+
+export interface Auswertung {
+  zeilen: {
+    id: string;
+    berichtId: string;
+    berichtsdatum: string;
+    projekt: { nummer: string; name: string; archiviert: boolean };
+    art: BehinderungArt;
+    ausfallstunden: number;
+    betroffenePersonen: number;
+    personenstunden: number;
+    beschreibung: string;
+  }[];
+  summen: { jeArt: (Summe & { art: BehinderungArt })[]; gesamt: Summe };
+  /** Mitarbeiter: Die Summen enthalten nur eigene Berichte. */
+  nurEigene: boolean;
+}
+
+/** Leerer Text heißt: nicht filtern. */
+export interface AuswertungsFilter {
+  projektId: string;
+  von: string;
+  bis: string;
+  art: string;
+}
+
+export const leererAuswertungsFilter: AuswertungsFilter = {
+  projektId: '',
+  von: '',
+  bis: '',
+  art: '',
+};
+
+export function auswertungUrl(filter: AuswertungsFilter): string {
+  const query = new URLSearchParams();
+  for (const [name, wert] of Object.entries(filter)) {
+    if (wert) query.set(name, wert);
+  }
+  const text = query.toString();
+  return text ? `/api/behinderungen?${text}` : '/api/behinderungen';
+}
+
+export function ladeAuswertung(
+  filter: AuswertungsFilter,
+  fetchFn: typeof fetch = fetch,
+) {
+  return aufruf<Auswertung>(auswertungUrl(filter), {}, fetchFn);
+}
+
+/** Alle fünf Arten in fester Reihenfolge, fehlende mit 0. */
+export function stundenJeArt(
+  jeArt: Auswertung['summen']['jeArt'],
+): { art: BehinderungArt; stunden: number }[] {
+  return (Object.keys(behinderungArten) as BehinderungArt[]).map((art) => ({
+    art,
+    stunden: jeArt.find((s) => s.art === art)?.ausfallstunden ?? 0,
+  }));
+}
+
+/**
+ * Obergrenze und Schrittweite der Achse: höchstens fünf Teilstriche auf
+ * runden Werten (1, 2, 5 mal Zehnerpotenz).
+ */
+export function achse(maximum: number): { bis: number; schritt: number } {
+  if (maximum <= 0) return { bis: 1, schritt: 1 };
+  const roh = maximum / 5;
+  const zehner = 10 ** Math.floor(Math.log10(roh));
+  const schritt =
+    [1, 2, 5, 10].map((f) => f * zehner).find((s) => s >= roh) ?? 10 * zehner;
+  // Kleine Toleranz: 0.4 / 0.1 ist in Gleitkomma 4.000000000000001.
+  const teile = Math.ceil(maximum / schritt - 1e-9);
+  return { bis: Number((teile * schritt).toPrecision(12)), schritt };
+}
+
+export const zahlDe = (n: number) =>
+  n.toLocaleString('de-DE', { maximumFractionDigits: 2 });
