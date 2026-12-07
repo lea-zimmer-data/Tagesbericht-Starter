@@ -492,6 +492,22 @@ async function nachSperre(
 
 export const datumDe = (iso: string) => iso.split('-').reverse().join('.');
 
+/** Mit Wochentag, z. B. „Mo., 05.10.2026“. */
+export const datumMitTag = (iso: string) =>
+  new Date(`${iso}T12:00:00Z`).toLocaleDateString('de-DE', {
+    weekday: 'short',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+
+export const stundenDe = (n: number) =>
+  `${n.toLocaleString('de-DE', { maximumFractionDigits: 2 })} h`;
+
+export const behinderungenDe = (n: number) =>
+  n === 0 ? 'keine' : n === 1 ? '1 Behinderung' : `${n} Behinderungen`;
+
 // --- Wiederfinden ---
 
 const PRAEFIX = '#bericht=';
@@ -529,6 +545,10 @@ export interface ListenEintrag {
   erfasstVon: string;
   eigener: boolean;
   projekt: { nummer: string; name: string; archiviert: boolean };
+  /** Ohne entfernte Zeilen. */
+  stundenSumme: number;
+  /** Anzahl, ohne entfernte Zeilen. */
+  behinderungen: number;
 }
 
 export interface ListenSeite {
@@ -566,8 +586,8 @@ export const leererFilter: Filter = {
 
 export const statusNamen: Record<Bericht['status'], string> = {
   entwurf: 'Entwurf',
-  freigegeben: 'freigegeben',
-  storniert: 'storniert',
+  freigegeben: 'Freigegeben',
+  storniert: 'Storniert',
 };
 
 export function listenUrl(filter: Filter, nach: string | null = null): string {

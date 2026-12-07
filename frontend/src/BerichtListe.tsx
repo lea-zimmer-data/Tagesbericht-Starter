@@ -1,17 +1,28 @@
 import { useEffect, useState } from 'react';
 import {
+  behinderungenDe,
   berichtHash,
-  datumDe,
+  datumMitTag,
   ladeFilterwerte,
   ladeListe,
   leererFilter,
   nurNeueste,
   statusNamen,
+  stundenDe,
   type Filter,
   type Filterwerte,
   type ListenEintrag,
 } from './bericht-logik';
-import { fehlertext, feld, knopf, verweis } from './stil';
+import {
+  beschriftung,
+  farbe,
+  feld,
+  fehlertext,
+  hinweiskasten,
+  knopf,
+  reihe,
+  verweis,
+} from './stil';
 
 export function FilterFelder({
   filter,
@@ -127,24 +138,68 @@ export function FilterFelder({
   );
 }
 
+/** Status als Wort, nicht nur als Farbe. */
+export function StatusMarke({ status }: { status: ListenEintrag['status'] }) {
+  const entwurf = status === 'entwurf';
+  return (
+    <span
+      style={{
+        display: 'inline-block',
+        padding: '0 8px',
+        borderRadius: 4,
+        border: `1px solid ${entwurf ? farbe.rand : farbe.erfolg}`,
+        background: entwurf ? farbe.hinweis : farbe.flaeche,
+        color: entwurf ? farbe.text : farbe.erfolg,
+        fontWeight: 'bold',
+      }}
+    >
+      {statusNamen[status]}
+    </span>
+  );
+}
+
 export function Eintraege({ berichte }: { berichte: ListenEintrag[] }) {
   return (
     <ul style={{ listStyle: 'none', padding: 0 }}>
       {berichte.map((b) => (
         <li key={b.id} style={{ margin: '8px 0' }}>
-          <a href={berichtHash(b.id)} style={verweis}>
-            <strong>
-              {datumDe(b.berichtsdatum)} · {statusNamen[b.status]}
-            </strong>
-            <br />
-            {b.projekt.nummer} {b.projekt.name}
-            {b.projekt.archiviert && ' (archiviert)'}
-            <br />
-            {b.eigener ? 'Eigener Bericht' : `Erfasst von ${b.erfasstVon}`}
+          <a href={berichtHash(b.id)} style={{ ...verweis, color: farbe.text }}>
+            <span style={{ ...reihe, justifyContent: 'space-between' }}>
+              <strong style={{ color: farbe.akzent }}>
+                {datumMitTag(b.berichtsdatum)}
+              </strong>
+              <StatusMarke status={b.status} />
+            </span>
+            <span style={{ display: 'block' }}>
+              <span style={beschriftung}>Baustelle: </span>
+              {b.projekt.nummer} {b.projekt.name}
+              {b.projekt.archiviert && ' (archiviert)'}
+            </span>
+            <span style={{ display: 'block' }}>
+              <span style={beschriftung}>Erfasst von: </span>
+              {b.eigener ? 'Ihnen' : b.erfasstVon}
+            </span>
+            <span style={{ display: 'block' }}>
+              <span style={beschriftung}>Stunden: </span>
+              {stundenDe(b.stundenSumme)}
+              <span style={beschriftung}> · Behinderungen: </span>
+              {behinderungenDe(b.behinderungen)}
+            </span>
           </a>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Erklärt bei 0 Treffern, was zu tun ist. */
+export function LeereListe({ gefiltert }: { gefiltert: boolean }) {
+  return (
+    <p style={hinweiskasten}>
+      {gefiltert
+        ? 'Keine Berichte passen zu diesen Filtern. Ändern Sie die Filter oder setzen Sie sie zurück.'
+        : 'Noch keine Berichte. Über „Neuer Bericht“ legen Sie den ersten an.'}
+    </p>
   );
 }
 
@@ -219,7 +274,7 @@ export function BerichtListe({
         </>
       )}
       {!laedt && !fehler && berichte.length === 0 && (
-        <p>Keine Berichte gefunden.</p>
+        <LeereListe gefiltert={Object.values(filter).some(Boolean)} />
       )}
       {!laedt && !fehler && weiter && (
         <button type="button" style={knopf} onClick={() => void laden(weiter)}>

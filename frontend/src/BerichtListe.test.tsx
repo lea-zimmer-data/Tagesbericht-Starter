@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import { BerichtBereich } from './Bericht';
-import { Eintraege, FilterFelder } from './BerichtListe';
+import { Eintraege, FilterFelder, LeereListe } from './BerichtListe';
 import { leererFilter, type ListenEintrag } from './bericht-logik';
 
 const eintrag: ListenEintrag = {
@@ -11,6 +11,8 @@ const eintrag: ListenEintrag = {
   erfasstVon: 'Jonas Kerber',
   eigener: false,
   projekt: { nummer: 'M-1', name: 'Haus A', archiviert: true },
+  stundenSumme: 16.5,
+  behinderungen: 2,
 };
 
 const filter = (f = leererFilter) =>
@@ -28,22 +30,57 @@ const filter = (f = leererFilter) =>
   );
 
 const text = (html: string) =>
-  html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ');
+  html
+    .replace(/<!-- -->/g, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ');
 
 describe('Einträge', () => {
-  it('führen zum Bericht und zeigen Datum, Status, Projekt, Erfasser', () => {
+  it('zeigen Datum, Status, Baustelle, Erfasser, Stunden und Behinderungen', () => {
     const html = renderToString(<Eintraege berichte={[eintrag]} />);
     expect(html).toContain('href="#bericht=abc"');
     for (const teil of [
-      '05.10.2026 · Entwurf',
-      'M-1 Haus A (archiviert)',
-      'Erfasst von Jonas Kerber',
+      'Mo., 05.10.2026',
+      'Entwurf',
+      'Baustelle: M-1 Haus A (archiviert)',
+      'Erfasst von: Jonas Kerber',
+      'Stunden: 16,5 h',
+      'Behinderungen: 2 Behinderungen',
     ]) {
       expect(text(html)).toContain(teil);
     }
-    expect(
-      renderToString(<Eintraege berichte={[{ ...eintrag, eigener: true }]} />),
-    ).toContain('Eigener Bericht');
+    const eigener = text(
+      renderToString(
+        <Eintraege
+          berichte={[
+            {
+              ...eintrag,
+              eigener: true,
+              status: 'freigegeben',
+              behinderungen: 0,
+              stundenSumme: 0,
+            },
+          ]}
+        />,
+      ),
+    );
+    for (const teil of [
+      'Freigegeben',
+      'Erfasst von: Ihnen',
+      'Stunden: 0 h',
+      'Behinderungen: keine',
+    ]) {
+      expect(eigener).toContain(teil);
+    }
+  });
+
+  it('erklären bei 0 Treffern, was zu tun ist', () => {
+    expect(text(renderToString(<LeereListe gefiltert />))).toContain(
+      'Keine Berichte passen zu diesen Filtern. Ändern Sie die Filter oder setzen Sie sie zurück.',
+    );
+    expect(text(renderToString(<LeereListe gefiltert={false} />))).toContain(
+      'Noch keine Berichte. Über „Neuer Bericht“ legen Sie den ersten an.',
+    );
   });
 });
 
@@ -56,8 +93,8 @@ describe('Filter', () => {
       'Von',
       'Bis',
       'Entwurf',
-      'freigegeben',
-      'storniert',
+      'Freigegeben',
+      'Storniert',
     ]) {
       expect(t).toContain(teil);
     }

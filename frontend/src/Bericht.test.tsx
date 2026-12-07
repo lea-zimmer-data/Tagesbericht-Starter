@@ -140,7 +140,7 @@ describe('Rückfrage und Leseansicht', () => {
       ],
     };
     const html = renderToString(<BerichtLesen bericht={bericht} />);
-    for (const text of ['30.11.2026', 'Leitungsfund', '1,5', 'freigegeben']) {
+    for (const text of ['30.11.2026', 'Leitungsfund', '1,5', 'Freigegeben']) {
       expect(html).toContain(text);
     }
     expect(html).not.toMatch(/<(input|select|textarea|button)/);
