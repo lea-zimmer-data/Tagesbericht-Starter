@@ -191,7 +191,14 @@ Unerwartete Fehler beantwortet jede Route mit 500 und „Fehler im Server“, oh
 - Gemeinsame Gestaltung in `frontend/src/stil.ts` (Farben, Abstände, Bausteine) und `frontend/src/basis.css` (Schrift, Umbruch langer Wörter, sichtbarer Tastaturfokus). Alle Text- und Hintergrundfarben erreichen Kontrast AA; `stil.test.ts` rechnet das nach.
 - Berichtsliste: je Eintrag Datum mit Wochentag, Status als Wort, Baustelle, Erfasser, Stundensumme und Zahl der Behinderungen. Bei 0 Treffern ein Satz, was zu tun ist.
 - Berichtsansicht: jeder Wert beschriftet, leere Abschnitte „Nichts erfasst“, ein Hinweis, warum ein Bericht nur zu lesen ist.
+- Erfassung: nummerierte Abschnitte (Baustelle und Datum, Wetter, Stunden, Geräte, Material, Vorkommnisse und Bemerkung, Behinderungen), Pflichtfelder mit `*`, kurze Hilfen. Meldungen des Backends stehen direkt am Feld (verknüpft über `aria-describedby`) und verschwinden, sobald das Feld geändert wird; darunter eine Zusammenfassung. Eingaben bleiben bei jedem Fehler erhalten.
+- Störungen erscheinen als ein verständlicher Satz (keine Verbindung, Server nicht erreichbar, Anmeldung abgelaufen, keine Berechtigung, Fehler im Server). Wo Eingaben offen sind, sagt der Satz, dass sie noch da sind.
 - `schmal.test.tsx` prüft für alle Seiten, was bei 360 px seitliches Scrollen auslösen könnte: feste Breiten, einzeilige Darstellung, Felder ohne volle Breite, nicht skalierende Grafiken, breite Tabellen.
+- `bedienbarkeit.test.tsx` (NF-4) prüft für alle Seiten: Bedienelemente mindestens 48 × 48 px, nur Farben aus `stil.ts`, jedes Feld beschriftet, Klicks nur auf Links und Knöpfen, sichtbarer Fokus. Beim Wechsel der Ansicht springt der Fokus auf die Überschrift, bei der Freigabe-Rückfrage auf die Frage.
+
+### Tastatur
+
+Hauptwege ohne Maus: Mit Tab durch Navigation, Liste und Formular, Enter öffnet Links und betätigt Knöpfe, Leertaste wählt die Art einer Behinderung. Nach dem Öffnen eines Berichts oder dem Wechsel der Seite steht der Fokus auf der Überschrift; Tab führt von dort weiter.
 
 ### Sichtprüfung bei 360 px
 

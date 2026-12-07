@@ -4,6 +4,7 @@ import {
   ausBericht,
   berichtHash,
   berichtIdAusHash,
+  feldfehlerZuordnen,
   heute,
   ladeAuswahl,
   ladeListe,
@@ -17,6 +18,7 @@ import {
   mitStunde,
   NEU_HASH,
   nurNeueste,
+  ohneBehobene,
   ohneZeile,
   speichere,
   speichereUndGibFrei,
@@ -178,37 +180,89 @@ describe('Aufrufe', () => {
     expect(aufrufe(fetchFn)[0]).toBe(`PUT /api/berichte/${bericht.id}`);
   });
 
+  // Die Texte stehen hier wörtlich, damit jede Änderung auffällt (F-17).
   it.each([
-    ['Netz', new Error('netz'), /Eingaben sind noch da/],
-    ['Sitzung', [401, {}], /Sitzung abgelaufen/],
-    ['Backend aus', [502, {}], /Server nicht erreichbar.*noch da/],
-    ['ohne Text', [500, {}], /Fehler im Server.*noch da/],
-    ['Meldung', [404, { fehler: 'Bericht nicht gefunden' }], /nicht gefunden/],
-  ] as [string, [number, unknown] | Error, RegExp][])(
-    'Fehler (%s) kommen als Ergebnis, das Formular bleibt unverändert',
+    [
+      'keine Verbindung',
+      new Error('netz'),
+      'Keine Verbindung zum Server. Ihre Eingaben sind noch da. Bitte prüfen Sie die Verbindung und versuchen Sie es erneut.',
+    ],
+    [
+      'Server nicht erreichbar',
+      [502, {}],
+      'Der Server ist gerade nicht erreichbar. Ihre Eingaben sind noch da. Bitte versuchen Sie es in einigen Minuten erneut.',
+    ],
+    [
+      'Sitzung abgelaufen',
+      [401, { fehler: 'Nicht angemeldet' }],
+      'Ihre Anmeldung ist abgelaufen. Ihre Eingaben sind noch da. Bitte melden Sie sich in einem neuen Tab an und versuchen Sie es hier erneut.',
+    ],
+    [
+      'keine Berechtigung',
+      [403, { fehler: 'Nur der Erfasser darf den Bericht bearbeiten' }],
+      'Dafür fehlt Ihnen die Berechtigung. Nur wer den Bericht erfasst hat, kann ihn bearbeiten und freigeben.',
+    ],
+    [
+      'Fehler im Server',
+      [500, { fehler: 'Fehler im Server' }],
+      'Im Server ist ein Fehler aufgetreten. Ihre Eingaben sind noch da. Bitte versuchen Sie es erneut.',
+    ],
+    [
+      'nicht gefunden',
+      [404, { fehler: 'Bericht nicht gefunden' }],
+      'Dieser Bericht wurde nicht gefunden.',
+    ],
+    [
+      'freigegeben (Text des Servers)',
+      [
+        409,
+        {
+          fehler:
+            'Der Bericht ist freigegeben und kann nicht mehr geändert werden',
+        },
+      ],
+      'Der Bericht ist freigegeben und kann nicht mehr geändert werden',
+    ],
+  ] as [string, [number, unknown] | Error, string][])(
+    'Speichern, %s: verständlicher Satz, Formular unverändert',
     async (_, antwort, text) => {
       const vorher = structuredClone(f);
       const r = await speichere(f, folge(antwort));
-      expect(r).toMatchObject({
-        ok: false,
-        fehler: expect.stringMatching(text),
-      });
+      expect(r).toMatchObject({ ok: false, fehler: text });
       expect(f).toEqual(vorher);
     },
   );
 
-  it('zeigt alle Feldfehler, jeden einmal', async () => {
-    const r = await speichere(
-      f,
-      folge([
-        400,
-        {
-          fehler: 'a',
-          felder: [{ meldung: 'a' }, { meldung: 'b' }, { meldung: 'a' }],
-        },
-      ]),
-    );
-    expect(r).toEqual({ ok: false, status: 400, fehler: 'a\nb' });
+  it('ohne Eingaben (Liste laden) entfällt der Hinweis auf Eingaben', async () => {
+    for (const [antwort, text] of [
+      [
+        new Error('netz'),
+        'Keine Verbindung zum Server. Bitte prüfen Sie die Verbindung und versuchen Sie es erneut.',
+      ],
+      [
+        [401, {}],
+        'Ihre Anmeldung ist abgelaufen. Bitte melden Sie sich neu an und versuchen Sie es erneut.',
+      ],
+      [
+        [503, {}],
+        'Der Server ist gerade nicht erreichbar. Bitte versuchen Sie es in einigen Minuten erneut.',
+      ],
+    ] as [[number, unknown] | Error, string][]) {
+      expect(await ladeAuswahl(folge(antwort))).toMatchObject({
+        ok: false,
+        fehler: text,
+      });
+    }
+  });
+
+  it('reicht Feldfehler mit Pfad weiter, Meldungen je einmal', async () => {
+    const felder = [
+      { pfad: 'stunden.0.taetigkeit', meldung: 'a' },
+      { pfad: 'stunden.1.taetigkeit', meldung: 'b' },
+      { pfad: 'projektId', meldung: 'a' },
+    ];
+    const r = await speichere(f, folge([400, { fehler: 'a', felder }]));
+    expect(r).toEqual({ ok: false, status: 400, fehler: 'a\nb', felder });
   });
 
   it('speichert vor der Freigabe; ohne Speichern keine Freigabe', async () => {
@@ -285,6 +339,56 @@ describe('Wiederfinden', () => {
       expect(zielAusHash(hash)).toEqual({ art: 'liste' });
     }
     expect(zielAusHash('#einladung=abc')).toBeNull();
+  });
+});
+
+describe('Fehler am Feld', () => {
+  let f = mitStunde(leeresFormular(), { id: 'm1', name: 'Mira' });
+  f = mitStunde(f, { id: 'm2', name: 'Emil' });
+  f = mitBehinderung(f);
+  const [s1, s2] = f.stunden.map((z) => z.id);
+  const b1 = f.behinderungen[0]!.id;
+  const felder = [
+    { pfad: 'projektId', meldung: 'Projekt auswählen' },
+    {
+      pfad: 'stunden.1.taetigkeit',
+      meldung: 'Stundenzeile 2: Tätigkeit angeben',
+    },
+    {
+      pfad: 'stunden.0.mitarbeiterId',
+      meldung: 'Stundenzeile 1: nicht wählbar',
+    },
+    { pfad: 'behinderungen.0.art', meldung: 'Behinderung 1: Art auswählen' },
+    { pfad: 'entfernt.0', meldung: 'Entfernte Zeile: ungültige ID' },
+  ];
+
+  it('ordnet Pfade den Zeilen über deren ID zu', () => {
+    expect(feldfehlerZuordnen(f, felder)).toEqual({
+      projektId: 'Projekt auswählen',
+      [`${s2}.taetigkeit`]: 'Stundenzeile 2: Tätigkeit angeben',
+      [s1!]: 'Stundenzeile 1: nicht wählbar',
+      [`${b1}.art`]: 'Behinderung 1: Art auswählen',
+      'entfernt.0': 'Entfernte Zeile: ungültige ID',
+    });
+  });
+
+  it('eine Änderung am Feld lässt nur dessen Meldung verschwinden', () => {
+    const fehler = feldfehlerZuordnen(f, felder);
+    const neu = mitAenderung(f, 'stunden', s2!, { taetigkeit: 'Schalung' });
+    expect(Object.keys(ohneBehobene(fehler, f, neu))).toEqual(
+      Object.keys(fehler).filter((k) => k !== `${s2}.taetigkeit`),
+    );
+    const projekt = { ...f, projektId: 'p1' };
+    expect(ohneBehobene(fehler, f, projekt)).not.toHaveProperty('projektId');
+  });
+
+  it('entfernte Zeilen nehmen ihre Meldungen mit, andere verrutschen nicht', () => {
+    const fehler = feldfehlerZuordnen(f, felder);
+    const ohneErste = ohneZeile(f, 'stunden', s1!);
+    const rest = ohneBehobene(fehler, f, ohneErste);
+    expect(rest).not.toHaveProperty(s1!);
+    // Die Meldung zur zweiten Zeile hängt weiter an genau dieser Zeile.
+    expect(rest[`${s2}.taetigkeit`]).toBe('Stundenzeile 2: Tätigkeit angeben');
   });
 });
 

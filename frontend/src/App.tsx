@@ -6,6 +6,7 @@ import {
   type FormEvent,
 } from 'react';
 import { BerichtBereich } from './Bericht';
+import { stoerungsText } from './bericht-logik';
 import { rolleLabels, type Rolle } from './common';
 import {
   abstand,
@@ -76,10 +77,19 @@ export async function login(
       body: JSON.stringify({ email, passwort }),
     });
     if (res.ok) return { ok: true, profil: (await res.json()) as Profil };
+    if (res.status >= 500) {
+      return {
+        ok: false,
+        fehler: stoerungsText(
+          res.status <= 504 && res.status >= 502 ? 'server' : 'intern',
+          false,
+        ),
+      };
+    }
     const body = (await res.json().catch(() => ({}))) as { fehler?: string };
     return { ok: false, fehler: body.fehler ?? 'Anmeldung fehlgeschlagen' };
   } catch {
-    return { ok: false, fehler: 'Backend nicht erreichbar' };
+    return { ok: false, fehler: stoerungsText('verbindung', false) };
   }
 }
 
@@ -199,7 +209,9 @@ export function Inhalt({
         {/* Nebenaufgabe der Bauleitung: zugeklappt unter der Arbeit. */}
         {!token && profil.rolle === 'bauleitung' && (
           <details style={{ ...karte, marginTop: abstand.gross }}>
-            <summary style={{ minHeight: 48, padding: '12px 0' }}>
+            <summary
+              style={{ minHeight: 48, width: '100%', padding: '12px 0' }}
+            >
               Nutzer einladen
             </summary>
             <EinladenForm />

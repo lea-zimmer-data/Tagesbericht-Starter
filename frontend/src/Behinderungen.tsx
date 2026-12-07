@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   achse,
   behinderungArten,
   berichtHash,
-  datumDe,
+  datumMitTag,
   ladeAuswertung,
   ladeFilterwerte,
   leererAuswertungsFilter,
@@ -14,7 +14,16 @@ import {
   type AuswertungsFilter,
   type Filterwerte,
 } from './bericht-logik';
-import { fehlertext, feld, karte, knopf, verweis } from './stil';
+import {
+  beschriftung,
+  farbe,
+  fehlertext,
+  feld,
+  hinweiskasten,
+  karte,
+  knopf,
+  verweis,
+} from './stil';
 
 // Waagerechte Balken: Die Beschriftung passt auch auf schmale Bildschirme.
 // Die Grafik skaliert über viewBox auf die verfügbare Breite.
@@ -61,7 +70,7 @@ export function Diagramm({ jeArt }: { jeArt: Auswertung['summen']['jeArt'] }) {
             x2={x(s)}
             y1={OBEN}
             y2={unten + 4}
-            stroke="#767676"
+            stroke={farbe.rand}
             strokeDasharray={s === 0 ? undefined : '2 3'}
           />
           <text x={x(s)} y={unten + 18} textAnchor="middle">
@@ -81,7 +90,7 @@ export function Diagramm({ jeArt }: { jeArt: Auswertung['summen']['jeArt'] }) {
               y={y + 6}
               width={x(w.stunden) - LINKS}
               height={ZEILE - 12}
-              fill="#1a4f8b"
+              fill={farbe.akzent}
             />
             <text x={x(w.stunden) + 4} y={y + ZEILE / 2 + 4}>
               {zahlDe(w.stunden)} h
@@ -103,32 +112,43 @@ export function Diagramm({ jeArt }: { jeArt: Auswertung['summen']['jeArt'] }) {
 
 const zelle = { padding: '4px 6px', textAlign: 'right' } as const;
 
+/** Beschrifteter Wert in einer Zeile, wie in der Berichtsansicht. */
+function Wert({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <span style={{ display: 'block' }}>
+      <span style={beschriftung}>{name}: </span>
+      {children}
+    </span>
+  );
+}
+
 export function Ergebnis({ auswertung: a }: { auswertung: Auswertung }) {
   const { gesamt, jeArt } = a.summen;
   if (gesamt.anzahl === 0) {
     return (
-      <p>
-        <strong>
-          Für diese Auswahl gibt es keine Behinderungen in freigegebenen
-          Berichten.
-        </strong>
+      <p style={hinweiskasten}>
+        Für diese Auswahl gibt es keine Behinderungen in freigegebenen
+        Berichten. Ändern Sie die Filter oder setzen Sie sie zurück.
       </p>
     );
   }
   return (
     <>
       <h3>Summen</h3>
-      <dl>
-        <dt>Behinderungen</dt>
-        <dd>{gesamt.anzahl}</dd>
-        <dt>Ausfallstunden</dt>
-        <dd>{zahlDe(gesamt.ausfallstunden)} h</dd>
-        <dt>Personenstunden (Dauer × Personen)</dt>
-        <dd>{zahlDe(gesamt.personenstunden)} h</dd>
-      </dl>
-      <Diagramm jeArt={jeArt} />
+      <div style={karte}>
+        <Wert name="Behinderungen">{gesamt.anzahl}</Wert>
+        <Wert name="Ausfallstunden">{zahlDe(gesamt.ausfallstunden)} h</Wert>
+        <Wert name="Personenstunden (Dauer × Personen)">
+          {zahlDe(gesamt.personenstunden)} h
+        </Wert>
+      </div>
+      <h3>Ausfallstunden je Art</h3>
+      <div style={karte}>
+        <Diagramm jeArt={jeArt} />
+      </div>
       <table
         style={{
+          ...karte,
           width: '100%',
           borderCollapse: 'collapse',
           fontSize: '0.9rem',
@@ -147,7 +167,7 @@ export function Ergebnis({ auswertung: a }: { auswertung: Auswertung }) {
         </thead>
         <tbody>
           {jeArt.map((s) => (
-            <tr key={s.art} style={{ borderTop: '1px solid #767676' }}>
+            <tr key={s.art} style={{ borderTop: `1px solid ${farbe.rand}` }}>
               <td style={{ ...zelle, textAlign: 'left' }}>
                 {behinderungArten[s.art]}
               </td>
@@ -163,20 +183,31 @@ export function Ergebnis({ auswertung: a }: { auswertung: Auswertung }) {
       <ol style={{ listStyle: 'none', padding: 0 }}>
         {a.zeilen.map((z) => (
           <li key={z.id} style={{ margin: '8px 0' }}>
-            <a href={berichtHash(z.berichtId)} style={verweis}>
-              <strong>
-                {datumDe(z.berichtsdatum)} · {behinderungArten[z.art]}
+            <a
+              href={berichtHash(z.berichtId)}
+              style={{ ...verweis, color: farbe.text }}
+            >
+              <strong style={{ color: farbe.akzent, display: 'block' }}>
+                {datumMitTag(z.berichtsdatum)} · {behinderungArten[z.art]}
               </strong>
-              <br />
-              Baustelle: {z.projekt.nummer} {z.projekt.name}
-              {z.projekt.archiviert && ' (archiviert)'}
-              <br />
-              Dauer {zahlDe(z.ausfallstunden)} h × {z.betroffenePersonen}{' '}
-              Personen = {zahlDe(z.personenstunden)} Personenstunden
-              <br />
-              Beschreibung: {z.beschreibung}
-              <br />
-              <span style={{ textDecoration: 'underline' }}>Zum Bericht</span>
+              <Wert name="Baustelle">
+                {z.projekt.nummer} {z.projekt.name}
+                {z.projekt.archiviert && ' (archiviert)'}
+              </Wert>
+              <Wert name="Dauer">
+                {zahlDe(z.ausfallstunden)} h × {z.betroffenePersonen} Personen ={' '}
+                {zahlDe(z.personenstunden)} Personenstunden
+              </Wert>
+              <Wert name="Beschreibung">{z.beschreibung}</Wert>
+              <span
+                style={{
+                  display: 'block',
+                  color: farbe.akzent,
+                  textDecoration: 'underline',
+                }}
+              >
+                Zum Bericht
+              </span>
             </a>
           </li>
         ))}
@@ -318,10 +349,8 @@ export function Behinderungen({
         führt zum Bericht, in dem sie erfasst ist.
       </p>
       {auswertung?.nurEigene && (
-        <p role="note">
-          <strong>
-            Die Summen enthalten nur Ihre eigenen freigegebenen Berichte.
-          </strong>
+        <p role="note" style={hinweiskasten}>
+          Die Summen enthalten nur Ihre eigenen freigegebenen Berichte.
         </p>
       )}
       <AuswertungsFilterFelder

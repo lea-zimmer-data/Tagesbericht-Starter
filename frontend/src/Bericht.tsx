@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Behinderungen } from './Behinderungen';
 import { BerichtListe } from './BerichtListe';
 import {
@@ -18,6 +18,7 @@ import {
   behinderungArten,
   berichtHash,
   datumMitTag,
+  feldfehlerZuordnen,
   ladeAuswahl,
   ladeBericht,
   leeresFormular,
@@ -28,6 +29,7 @@ import {
   mitGeraet,
   mitMaterial,
   mitStunde,
+  ohneBehobene,
   ohneZeile,
   speichere,
   NEU_HASH,
@@ -41,45 +43,103 @@ import {
   type Bericht,
   type AuswertungsFilter,
   type Ergebnis,
+  type FeldfehlerJeFeld,
   type Filter,
   type Formular,
+  type ZeilenArt,
 } from './bericht-logik';
 
-function Feld({ name, children }: { name: string; children: ReactNode }) {
+/** Fehlermeldung unter einem Feld; verknüpft über aria-describedby. */
+function FeldMeldung({ id, text }: { id: string; text?: string }) {
+  if (!text) return null;
+  return (
+    <span id={id} role="alert" style={{ ...fehlertext, display: 'block' }}>
+      {text}
+    </span>
+  );
+}
+
+function Feld({
+  name,
+  pflicht = false,
+  hilfe,
+  fehler,
+  children,
+}: {
+  name: string;
+  pflicht?: boolean;
+  hilfe?: string;
+  fehler?: string;
+  children: (props: {
+    id: string;
+    'aria-invalid'?: true;
+    'aria-describedby'?: string;
+    'aria-required'?: true;
+  }) => ReactNode;
+}) {
+  const id = useId();
+  const beschreibung =
+    [hilfe && `${id}-hilfe`, fehler && `${id}-fehler`]
+      .filter(Boolean)
+      .join(' ') || undefined;
   return (
     <p>
-      <label>
+      <label htmlFor={id}>
         {name}
-        <br />
-        {children}
+        {pflicht && <span aria-hidden="true"> *</span>}
       </label>
+      {hilfe && (
+        <span id={`${id}-hilfe`} style={{ ...beschriftung, display: 'block' }}>
+          {hilfe}
+        </span>
+      )}
+      {children({
+        id,
+        ...(fehler ? { 'aria-invalid': true } : {}),
+        ...(beschreibung ? { 'aria-describedby': beschreibung } : {}),
+        ...(pflicht ? { 'aria-required': true } : {}),
+      })}
+      <FeldMeldung id={`${id}-fehler`} text={fehler} />
     </p>
   );
 }
+
+/** Rahmen bei Fehlern rot, damit das Feld auch ohne Lesen auffällt. */
+const feldMitFehler = (fehler?: string) =>
+  fehler ? { ...feld, border: `2px solid ${farbe.fehler}` } : feld;
 
 function Textfeld({
   name,
   wert,
   onWert,
+  pflicht,
+  hilfe,
+  fehler,
   dezimal = false,
   ganzzahl = false,
 }: {
   name: string;
   wert: string;
   onWert: (wert: string) => void;
+  pflicht?: boolean;
+  hilfe?: string;
+  fehler?: string;
   dezimal?: boolean;
   ganzzahl?: boolean;
 }) {
   return (
-    <Feld name={name}>
-      <input
-        type="text"
-        inputMode={ganzzahl ? 'numeric' : dezimal ? 'decimal' : 'text'}
-        autoComplete="off"
-        style={feld}
-        value={wert}
-        onChange={(e) => onWert(e.target.value)}
-      />
+    <Feld name={name} pflicht={pflicht} hilfe={hilfe} fehler={fehler}>
+      {(aria) => (
+        <input
+          {...aria}
+          type="text"
+          inputMode={ganzzahl ? 'numeric' : dezimal ? 'decimal' : 'text'}
+          autoComplete="off"
+          style={feldMitFehler(fehler)}
+          value={wert}
+          onChange={(e) => onWert(e.target.value)}
+        />
+      )}
     </Feld>
   );
 }
@@ -88,19 +148,26 @@ function Mehrzeilig({
   name,
   wert,
   onWert,
+  hilfe,
+  fehler,
 }: {
   name: string;
   wert: string;
   onWert: (wert: string) => void;
+  hilfe?: string;
+  fehler?: string;
 }) {
   return (
-    <Feld name={name}>
-      <textarea
-        rows={3}
-        style={feld}
-        value={wert}
-        onChange={(e) => onWert(e.target.value)}
-      />
+    <Feld name={name} hilfe={hilfe} fehler={fehler}>
+      {(aria) => (
+        <textarea
+          {...aria}
+          rows={3}
+          style={feldMitFehler(fehler)}
+          value={wert}
+          onChange={(e) => onWert(e.target.value)}
+        />
+      )}
     </Feld>
   );
 }
@@ -118,89 +185,144 @@ function Entfernen({ was, onClick }: { was: string; onClick: () => void }) {
   );
 }
 
-const nichtWaehlbar = <strong> (nicht mehr wählbar)</strong>;
+/** Kopf einer Zeile mit Nummer, Name und einem Fehler der ganzen Zeile. */
+function ZeilenKopf({
+  titel,
+  waehlbar = true,
+  fehler,
+}: {
+  titel: string;
+  waehlbar?: boolean;
+  fehler?: string;
+}) {
+  return (
+    <>
+      <h4 style={{ margin: 0 }}>
+        {titel}
+        {!waehlbar && <span style={beschriftung}> (nicht mehr wählbar)</span>}
+      </h4>
+      {fehler && (
+        <p role="alert" style={{ ...fehlertext, margin: '4px 0 0' }}>
+          {fehler}
+        </p>
+      )}
+    </>
+  );
+}
+
+const STUNDEN_HILFE = 'Mit Komma, z. B. 7,5';
 
 /** Nur Anzeige und Eingabe; gesendet wird in BerichtBereich. */
 export function BerichtFormular({
   formular: f,
   auswahl,
   onChange,
+  fehler = {},
 }: {
   formular: Formular;
   auswahl: Auswahl;
   onChange: (f: Formular) => void;
+  /** Meldungen des Backends je Feld (feldfehlerZuordnen). */
+  fehler?: FeldfehlerJeFeld;
 }) {
   const setze = (werte: Partial<Formular>) => onChange({ ...f, ...werte });
+  const zeile = <A extends ZeilenArt>(
+    art: A,
+    id: string,
+    werte: Partial<Formular[A][number]>,
+  ) => onChange(mitAenderung(f, art, id, werte));
 
   return (
     <>
-      <Feld name="Projekt (Pflichtfeld)">
-        <select
-          style={feld}
-          value={f.projektId}
-          onChange={(e) => setze({ projektId: e.target.value })}
-        >
-          <option value="">Bitte wählen</option>
-          {f.altesProjekt && (
-            <option value={f.altesProjekt.id}>
-              {f.altesProjekt.name} (nicht mehr wählbar)
-            </option>
-          )}
-          {auswahl.projekte.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.nummer} {p.name}
-            </option>
-          ))}
-        </select>
+      <p style={hinweiskasten}>
+        Felder mit * sind Pflicht. Alles andere kann leer bleiben.
+      </p>
+
+      <h3>1. Baustelle und Datum</h3>
+      <Feld name="Baustelle" pflicht fehler={fehler.projektId}>
+        {(aria) => (
+          <select
+            {...aria}
+            style={feldMitFehler(fehler.projektId)}
+            value={f.projektId}
+            onChange={(e) => setze({ projektId: e.target.value })}
+          >
+            <option value="">Bitte wählen</option>
+            {f.altesProjekt && (
+              <option value={f.altesProjekt.id}>
+                {f.altesProjekt.name} (nicht mehr wählbar)
+              </option>
+            )}
+            {auswahl.projekte.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.nummer} {p.name}
+              </option>
+            ))}
+          </select>
+        )}
       </Feld>
-      <Feld name="Datum (Pflichtfeld)">
-        <input
-          type="date"
-          style={feld}
-          value={f.berichtsdatum}
-          onChange={(e) => setze({ berichtsdatum: e.target.value })}
-        />
+      <Feld name="Datum" pflicht fehler={fehler.berichtsdatum}>
+        {(aria) => (
+          <input
+            {...aria}
+            type="date"
+            style={feldMitFehler(fehler.berichtsdatum)}
+            value={f.berichtsdatum}
+            onChange={(e) => setze({ berichtsdatum: e.target.value })}
+          />
+        )}
       </Feld>
+
+      <h3>2. Wetter</h3>
       <Textfeld
         name="Wetter"
+        hilfe="z. B. sonnig, Regen, Nebel am Morgen"
+        fehler={fehler.wetterText}
         wert={f.wetterText}
         onWert={(wetterText) => setze({ wetterText })}
       />
       <Textfeld
         name="Temperatur in °C"
+        hilfe="z. B. 14 oder -2,5"
+        fehler={fehler.temperaturC}
         // Kein Dezimal-Tastenfeld: Dort fehlt auf manchen Geräten das Minus.
         wert={f.temperaturC}
         onWert={(temperaturC) => setze({ temperaturC })}
       />
 
-      <h3>Stunden</h3>
+      <h3>3. Stunden</h3>
+      {f.stunden.length === 0 && (
+        <p style={beschriftung}>Noch keine Stundenzeile.</p>
+      )}
       {f.stunden.map((z, i) => (
         <div key={z.id} style={karte}>
-          <strong>
-            {i + 1}. {z.name}
-          </strong>
-          {!z.waehlbar && nichtWaehlbar}
+          <ZeilenKopf
+            titel={`Stundenzeile ${i + 1} · ${z.name}`}
+            waehlbar={z.waehlbar}
+            fehler={fehler[z.id]}
+          />
           <Textfeld
             name="Tätigkeit"
+            pflicht
+            fehler={fehler[`${z.id}.taetigkeit`]}
             wert={z.taetigkeit}
-            onWert={(taetigkeit) =>
-              onChange(mitAenderung(f, 'stunden', z.id, { taetigkeit }))
-            }
+            onWert={(taetigkeit) => zeile('stunden', z.id, { taetigkeit })}
           />
           <Textfeld
             name="Stunden"
+            pflicht
             dezimal
+            hilfe={STUNDEN_HILFE}
+            fehler={fehler[`${z.id}.stunden`]}
             wert={z.stunden}
-            onWert={(stunden) =>
-              onChange(mitAenderung(f, 'stunden', z.id, { stunden }))
-            }
+            onWert={(stunden) => zeile('stunden', z.id, { stunden })}
           />
           <Textfeld
-            name="Zuschlag (freiwillig)"
+            name="Zuschlag"
+            hilfe="Nur wenn es einen gibt, z. B. Überstunden"
+            fehler={fehler[`${z.id}.zuschlagArt`]}
             wert={z.zuschlagArt}
-            onWert={(zuschlagArt) =>
-              onChange(mitAenderung(f, 'stunden', z.id, { zuschlagArt }))
-            }
+            onWert={(zuschlagArt) => zeile('stunden', z.id, { zuschlagArt })}
           />
           <Entfernen
             was={`Stundenzeile ${i + 1}`}
@@ -208,8 +330,11 @@ export function BerichtFormular({
           />
         </div>
       ))}
-      <p>Zeile hinzufügen für:</p>
-      <div style={reihe}>
+      <p id="stunden-hinzufuegen">
+        Stundenzeile hinzufügen für (Tätigkeit und Stunden der letzten Zeile
+        werden übernommen):
+      </p>
+      <div role="group" aria-labelledby="stunden-hinzufuegen" style={reihe}>
         {auswahl.mitarbeiter.map((m) => (
           <button
             key={m.id}
@@ -222,28 +347,32 @@ export function BerichtFormular({
         ))}
       </div>
 
-      <h3>Geräte</h3>
+      <h3>4. Geräte</h3>
+      {f.geraete.length === 0 && <p style={beschriftung}>Noch kein Gerät.</p>}
       {f.geraete.map((z, i) => (
         <div key={z.id} style={karte}>
-          <strong>
-            {i + 1}. {z.name}
-          </strong>
-          {!z.waehlbar && nichtWaehlbar}
+          <ZeilenKopf
+            titel={`Gerät ${i + 1} · ${z.name}`}
+            waehlbar={z.waehlbar}
+            fehler={fehler[z.id]}
+          />
           <Textfeld
-            name="Stunden"
+            name="Einsatz in Stunden"
+            pflicht
             dezimal
+            hilfe={STUNDEN_HILFE}
+            fehler={fehler[`${z.id}.stunden`]}
             wert={z.stunden}
-            onWert={(stunden) =>
-              onChange(mitAenderung(f, 'geraete', z.id, { stunden }))
-            }
+            onWert={(stunden) => zeile('geraete', z.id, { stunden })}
           />
           <Entfernen
-            was={`Gerätezeile ${i + 1}`}
+            was={`Gerät ${i + 1}`}
             onClick={() => onChange(ohneZeile(f, 'geraete', z.id))}
           />
         </div>
       ))}
-      <div style={reihe}>
+      <p id="geraet-hinzufuegen">Gerät hinzufügen:</p>
+      <div role="group" aria-labelledby="geraet-hinzufuegen" style={reihe}>
         {auswahl.geraete.map((g) => (
           <button
             key={g.id}
@@ -256,34 +385,40 @@ export function BerichtFormular({
         ))}
       </div>
 
-      <h3>Material</h3>
+      <h3>5. Material</h3>
+      {f.material.length === 0 && (
+        <p style={beschriftung}>Noch kein Material.</p>
+      )}
       {f.material.map((z, i) => (
         <div key={z.id} style={karte}>
-          <strong>{i + 1}. Material</strong>
+          <ZeilenKopf titel={`Material ${i + 1}`} fehler={fehler[z.id]} />
           <Textfeld
             name="Bezeichnung"
+            pflicht
+            hilfe="z. B. Beton C25/30"
+            fehler={fehler[`${z.id}.bezeichnung`]}
             wert={z.bezeichnung}
-            onWert={(bezeichnung) =>
-              onChange(mitAenderung(f, 'material', z.id, { bezeichnung }))
-            }
+            onWert={(bezeichnung) => zeile('material', z.id, { bezeichnung })}
           />
           <Textfeld
             name="Menge"
+            pflicht
             dezimal
+            hilfe="Zahl, z. B. 3,5"
+            fehler={fehler[`${z.id}.menge`]}
             wert={z.menge}
-            onWert={(menge) =>
-              onChange(mitAenderung(f, 'material', z.id, { menge }))
-            }
+            onWert={(menge) => zeile('material', z.id, { menge })}
           />
           <Textfeld
             name="Einheit"
+            pflicht
+            hilfe="z. B. m3, t, Stück"
+            fehler={fehler[`${z.id}.einheit`]}
             wert={z.einheit}
-            onWert={(einheit) =>
-              onChange(mitAenderung(f, 'material', z.id, { einheit }))
-            }
+            onWert={(einheit) => zeile('material', z.id, { einheit })}
           />
           <Entfernen
-            was={`Materialzeile ${i + 1}`}
+            was={`Material ${i + 1}`}
             onClick={() => onChange(ohneZeile(f, 'material', z.id))}
           />
         </div>
@@ -296,79 +431,97 @@ export function BerichtFormular({
         Material hinzufügen
       </button>
 
-      <h3>Bemerkung und Vorkommnisse</h3>
+      <h3>6. Vorkommnisse und Bemerkung</h3>
       <Mehrzeilig
-        name="Bemerkung"
-        wert={f.bemerkung}
-        onWert={(bemerkung) => setze({ bemerkung })}
-      />
-      <Mehrzeilig
-        name="Vorkommnisse (ohne Behinderungen)"
+        name="Vorkommnisse"
+        hilfe="Was sonst passiert ist; Unterbrechungen bitte unter 7. Behinderungen"
+        fehler={fehler.vorkommnisse}
         wert={f.vorkommnisse}
         onWert={(vorkommnisse) => setze({ vorkommnisse })}
       />
+      <Mehrzeilig
+        name="Bemerkung"
+        fehler={fehler.bemerkung}
+        wert={f.bemerkung}
+        onWert={(bemerkung) => setze({ bemerkung })}
+      />
 
-      {f.behinderungen.map((z, i) => (
-        <div key={z.id} style={karte}>
-          <strong>Behinderung {i + 1}</strong>
-          <div
-            role="group"
-            aria-label={`Art der Behinderung ${i + 1}`}
-            style={{ ...reihe, marginTop: 8 }}
-          >
-            {(Object.keys(behinderungArten) as BehinderungArt[]).map((art) => (
-              <button
-                key={art}
-                type="button"
-                aria-pressed={z.art === art}
-                style={{
-                  ...knopf,
-                  border: '2px solid #1a4f8b',
-                  borderRadius: 8,
-                  background: z.art === art ? '#1a4f8b' : '#ffffff',
-                  color: z.art === art ? '#ffffff' : '#1a4f8b',
-                }}
-                onClick={() =>
-                  onChange(mitAenderung(f, 'behinderungen', z.id, { art }))
-                }
-              >
-                {behinderungArten[art]}
-              </button>
-            ))}
+      <h3>7. Behinderungen</h3>
+      <p style={beschriftung}>
+        Nur ausfüllen, wenn die Arbeit unterbrochen wurde, z. B. durch Wetter
+        oder fehlende Lieferung.
+      </p>
+      {f.behinderungen.map((z, i) => {
+        const artFehler = fehler[`${z.id}.art`];
+        return (
+          <div key={z.id} style={karte}>
+            <ZeilenKopf titel={`Behinderung ${i + 1}`} fehler={fehler[z.id]} />
+            <p id={`${z.id}-art`} style={{ marginBottom: 4 }}>
+              Art<span aria-hidden="true"> *</span>
+            </p>
+            <div role="group" aria-labelledby={`${z.id}-art`} style={reihe}>
+              {(Object.keys(behinderungArten) as BehinderungArt[]).map(
+                (art) => (
+                  <button
+                    key={art}
+                    type="button"
+                    aria-pressed={z.art === art}
+                    style={{
+                      ...knopf,
+                      border: `2px solid ${artFehler ? farbe.fehler : farbe.akzent}`,
+                      background: z.art === art ? farbe.akzent : farbe.flaeche,
+                      color: z.art === art ? farbe.flaeche : farbe.akzent,
+                    }}
+                    onClick={() => zeile('behinderungen', z.id, { art })}
+                  >
+                    {behinderungArten[art]}
+                  </button>
+                ),
+              )}
+            </div>
+            {artFehler && (
+              <p role="alert" style={{ ...fehlertext, margin: '4px 0 0' }}>
+                {artFehler}
+              </p>
+            )}
+            <Textfeld
+              name="Dauer der Unterbrechung in Stunden"
+              pflicht
+              dezimal
+              hilfe={STUNDEN_HILFE}
+              fehler={fehler[`${z.id}.ausfallstunden`]}
+              wert={z.ausfallstunden}
+              onWert={(ausfallstunden) =>
+                zeile('behinderungen', z.id, { ausfallstunden })
+              }
+            />
+            <Textfeld
+              name="Anzahl betroffener Personen"
+              pflicht
+              ganzzahl
+              hilfe="Ganze Zahl, mindestens 1"
+              fehler={fehler[`${z.id}.betroffenePersonen`]}
+              wert={z.betroffenePersonen}
+              onWert={(betroffenePersonen) =>
+                zeile('behinderungen', z.id, { betroffenePersonen })
+              }
+            />
+            <Textfeld
+              name="Kurze Beschreibung"
+              pflicht
+              fehler={fehler[`${z.id}.beschreibung`]}
+              wert={z.beschreibung}
+              onWert={(beschreibung) =>
+                zeile('behinderungen', z.id, { beschreibung })
+              }
+            />
+            <Entfernen
+              was={`Behinderung ${i + 1}`}
+              onClick={() => onChange(ohneZeile(f, 'behinderungen', z.id))}
+            />
           </div>
-          <Textfeld
-            name="Dauer der Unterbrechung in Stunden"
-            dezimal
-            wert={z.ausfallstunden}
-            onWert={(ausfallstunden) =>
-              onChange(
-                mitAenderung(f, 'behinderungen', z.id, { ausfallstunden }),
-              )
-            }
-          />
-          <Textfeld
-            name="Anzahl betroffener Personen"
-            ganzzahl
-            wert={z.betroffenePersonen}
-            onWert={(betroffenePersonen) =>
-              onChange(
-                mitAenderung(f, 'behinderungen', z.id, { betroffenePersonen }),
-              )
-            }
-          />
-          <Textfeld
-            name="Kurze Beschreibung"
-            wert={z.beschreibung}
-            onWert={(beschreibung) =>
-              onChange(mitAenderung(f, 'behinderungen', z.id, { beschreibung }))
-            }
-          />
-          <Entfernen
-            was={`Behinderung ${i + 1}`}
-            onClick={() => onChange(ohneZeile(f, 'behinderungen', z.id))}
-          />
-        </div>
-      ))}
+        );
+      })}
       <button
         type="button"
         style={knopf}
@@ -537,8 +690,17 @@ export function FreigabeFrage({
   onJa: () => void;
   onNein: () => void;
 }) {
+  // Der Knopf „Freigeben“ verschwindet; ohne das stünde der Fokus im Leeren.
+  const frage = useRef<HTMLDivElement>(null);
+  useEffect(() => frage.current?.focus(), []);
   return (
-    <div role="group" aria-label="Freigabe bestätigen" style={karte}>
+    <div
+      ref={frage}
+      tabIndex={-1}
+      role="group"
+      aria-label="Freigabe bestätigen"
+      style={karte}
+    >
       <p>
         <strong>Bericht freigeben?</strong> Danach kann ihn niemand mehr ändern.
       </p>
@@ -555,6 +717,17 @@ export function FreigabeFrage({
 }
 
 const VERWERFEN = 'Nicht gespeicherte Eingaben verwerfen?';
+
+/**
+ * Setzt den Fokus auf die erste Hauptüberschrift im Bereich. tabindex -1 macht
+ * sie fokussierbar, ohne sie in die Tab-Reihenfolge aufzunehmen.
+ */
+export function ueberschriftFokussieren(bereich: HTMLElement | null) {
+  const ueberschrift = bereich?.querySelector('h2');
+  if (!ueberschrift) return;
+  ueberschrift.setAttribute('tabindex', '-1');
+  ueberschrift.focus();
+}
 
 export function BerichtBereich({
   onUngespeichert,
@@ -584,6 +757,25 @@ export function BerichtBereich({
   // Behinderungsübersicht statt Berichtsliste.
   const [auswertung, setAuswertung] = useState(false);
   const [neueste] = useState(nurNeueste);
+  const [feldFehler, setFeldFehler] = useState<FeldfehlerJeFeld>({});
+
+  // Beim Wechsel der Ansicht springt der Fokus auf die Überschrift. Sonst
+  // bliebe er auf dem verschwundenen Link, und mit der Tastatur ginge es oben
+  // auf der Seite weiter.
+  const bereich = useRef<HTMLDivElement>(null);
+  const ansicht = formular
+    ? `formular:${neu ? 'neu' : formular.id}`
+    : gelesen
+      ? `lesen:${gelesen.id}`
+      : auswertung
+        ? 'auswertung'
+        : 'liste';
+  const vorigeAnsicht = useRef(ansicht);
+  useEffect(() => {
+    if (vorigeAnsicht.current === ansicht) return;
+    vorigeAnsicht.current = ansicht;
+    ueberschriftFokussieren(bereich.current);
+  }, [ansicht]);
 
   useEffect(() => {
     onUngespeichert(geaendert);
@@ -637,6 +829,7 @@ export function BerichtBereich({
     setFragt(false);
     setGeaendert(false);
     setGesperrt(false);
+    setFeldFehler({});
     window.history.replaceState(null, '', berichtHash(bericht.id));
   }
 
@@ -677,6 +870,7 @@ export function BerichtBereich({
     setFragt(false);
     setGeaendert(false);
     setGesperrt(false);
+    setFeldFehler({});
     setNeu(true);
     setFormular(leeresFormular());
   }
@@ -694,6 +888,7 @@ export function BerichtBereich({
     setFragt(false);
     setFehler(null);
     setMeldung(null);
+    setFeldFehler({});
   }
 
   function schliessen() {
@@ -707,15 +902,32 @@ export function BerichtBereich({
   }
 
   function aendern(f: Formular) {
+    // Wer ein markiertes Feld ändert, lässt dessen Meldung verschwinden.
+    if (formular) setFeldFehler((alt) => ohneBehobene(alt, formular, f));
     setFormular(f);
     setGeaendert(true);
     setMeldung(null);
     setFragt(false);
   }
 
-  // Fehler lassen das Formular unberührt (NF-5).
-  function misslungen(r: Ergebnis<Bericht> & { ok: false }) {
-    setFehler(r.fehler);
+  /**
+   * Fehler lassen das Formular unberührt (NF-5). Meldungen zu Feldern stehen
+   * am Feld; unten bleibt eine Zusammenfassung.
+   */
+  function misslungen(
+    r: Ergebnis<Bericht> & { ok: false },
+    gesendet: Formular,
+  ) {
+    const zuFeldern = r.felder ? feldfehlerZuordnen(gesendet, r.felder) : {};
+    const anzahl = Object.keys(zuFeldern).length;
+    setFeldFehler(zuFeldern);
+    setFehler(
+      anzahl
+        ? `${anzahl === 1 ? 'Eine Angabe fehlt oder ist' : `${anzahl} Angaben fehlen oder sind`} ungültig. ${
+            anzahl === 1 ? 'Sie ist' : 'Sie sind'
+          } im Formular markiert:\n${r.fehler}`
+        : r.fehler,
+    );
     setGesperrt(r.status === 409);
   }
 
@@ -726,7 +938,7 @@ export function BerichtBereich({
     setMeldung(null);
     const r = await speichere(formular);
     setSendet(false);
-    if (!r.ok) return misslungen(r);
+    if (!r.ok) return misslungen(r, formular);
     zeigen(r.daten);
     setMeldung(
       `Entwurf gespeichert um ${new Date().toLocaleTimeString('de-DE')}`,
@@ -743,7 +955,8 @@ export function BerichtBereich({
     setSendet(false);
     if (gespeichert) zeigen(gespeichert);
     if (!ergebnis.ok) {
-      misslungen(ergebnis);
+      // Nach dem Speichern gilt der gespeicherte Stand, auch für die Pfade.
+      misslungen(ergebnis, gespeichert ? ausBericht(gespeichert) : formular);
       if (gespeichert) setMeldung('Entwurf gespeichert, nicht freigegeben');
       return;
     }
@@ -768,7 +981,7 @@ export function BerichtBereich({
 
   if (formular && auswahl) {
     return (
-      <section>
+      <section ref={bereich}>
         <Navigation aktiv={neu ? 'neu' : null} onAbmelden={onAbmelden} />
         <h2>Tagesbericht erfassen</h2>
         <fieldset
@@ -779,6 +992,7 @@ export function BerichtBereich({
             formular={formular}
             auswahl={auswahl}
             onChange={aendern}
+            fehler={feldFehler}
           />
           <hr />
           {sendet && <p role="status">Sende …</p>}
@@ -829,7 +1043,7 @@ export function BerichtBereich({
 
   if (gelesen) {
     return (
-      <section>
+      <section ref={bereich}>
         <Navigation aktiv={null} onAbmelden={onAbmelden} />
         <h2>Tagesbericht</h2>
         {meldungen}
@@ -843,7 +1057,7 @@ export function BerichtBereich({
 
   if (auswertung) {
     return (
-      <>
+      <div ref={bereich}>
         <Navigation aktiv="auswertung" onAbmelden={onAbmelden} />
         {meldungen}
         {laedt && <p role="status">Lade …</p>}
@@ -851,12 +1065,12 @@ export function BerichtBereich({
           filter={auswertungsFilter}
           onFilter={setAuswertungsFilter}
         />
-      </>
+      </div>
     );
   }
 
   return (
-    <section>
+    <section ref={bereich}>
       <Navigation aktiv="berichte" onAbmelden={onAbmelden} />
       <h2>Berichte</h2>
       {meldungen}

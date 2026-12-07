@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { stoerungsText } from './bericht-logik';
 import { rolleLabels, type Rolle } from './common';
 import { fehlertext, feld, knopf } from './stil';
 
@@ -28,12 +29,16 @@ async function post<T>(
       body: JSON.stringify(body),
     });
     if (res.ok) return { ok: true, daten: (await res.json()) as T };
+    if (res.status >= 500) {
+      const fall = res.status >= 502 && res.status <= 504 ? 'server' : 'intern';
+      return { ok: false, fehler: stoerungsText(fall, true) };
+    }
     const antwort = (await res.json().catch(() => ({}))) as {
       fehler?: string;
     };
     return { ok: false, fehler: antwort.fehler ?? fehlerText };
   } catch {
-    return { ok: false, fehler: 'Backend nicht erreichbar' };
+    return { ok: false, fehler: stoerungsText('verbindung', true) };
   }
 }
 
