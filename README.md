@@ -4,7 +4,7 @@ Machbarkeitsnachweis für einen mandantenfähigen digitalen Tagesbericht auf Bau
 
 Stack: TypeScript, React (Vite), Fastify, Drizzle, PostgreSQL 16 mit pgvector, Vitest.
 
-Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02), dazu Tagesberichte samt Behinderungen erfassen und freigeben (F-05 ohne Offline, F-16 Erfassung) sowie eine Berichtsübersicht mit Filtern (F-09). Das Backend bietet `GET /health` mit Datenbankprüfung sowie Anmeldung, Abmeldung, Sitzung und Einladungen unter `/api`. Alle Tabellen sind per Row-Level-Security nach Organisation getrennt. `npm run seed` legt zwei Demo-Organisationen mit Benutzern und Stammdaten an. Die Startseite zeigt den Status von `/health`, eine Anmeldeseite und danach Name, Rolle und Organisation; die Bauleitung kann dort Nutzer einladen.
+Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02), dazu Tagesberichte samt Behinderungen erfassen und freigeben (F-05 ohne Offline, F-16 Erfassung) sowie eine Berichtsübersicht mit Filtern (F-09) und eine Behinderungsübersicht (F-16). Das Backend bietet `GET /health` mit Datenbankprüfung sowie Anmeldung, Abmeldung, Sitzung und Einladungen unter `/api`. Alle Tabellen sind per Row-Level-Security nach Organisation getrennt. `npm run seed` legt zwei Demo-Organisationen mit Benutzern und Stammdaten an. Die Startseite zeigt den Status von `/health`, eine Anmeldeseite und danach Name, Rolle und Organisation; die Bauleitung kann dort Nutzer einladen.
 
 ## Voraussetzungen
 
@@ -134,6 +134,7 @@ Grenzen:
 | Route                             | Zweck                                                                      |
 | --------------------------------- | -------------------------------------------------------------------------- |
 | `GET /api/auswahl`                | nicht archivierte Projekte, aktive Mitarbeiter und Geräte                  |
+| `GET /api/behinderungen`          | Behinderungsübersicht: Zeilen und Summen je Art                            |
 | `GET /api/berichte`               | Übersicht mit Filtern, seitenweise                                         |
 | `GET /api/berichtsfilter`         | Projekte und Mitarbeiter für die Filter, auch archivierte und deaktivierte |
 | `GET /api/berichte/:id`           | Bericht mit allen nicht entfernten Zeilen                                  |
@@ -150,6 +151,14 @@ Grenzen:
 - Neueste zuerst, 25 je Seite, weiter mit `nach=<datum>_<id>` aus `weiter`. Ein neuer Bericht verschiebt dadurch keine Seite.
 - Wer welche Berichte sieht, entscheidet allein die RLS. Fremde oder unbekannte IDs im Filter ergeben eine leere Liste.
 - Indizes: Migration 0010. `bericht-liste.perf.db.test.ts` prüft jede Filterkombination unter 500 ms bei 5.000 Berichten, mit veralteter und mit frischer Tabellenstatistik. Der Test läuft nach allen anderen.
+
+### Behinderungsübersicht (F-16)
+
+- Seite „Behinderungen“ (`#behinderungen`): Filter nach Baustelle, Zeitraum und Art, darunter Gesamtsummen, ein Balkendiagramm der Ausfallstunden je Art, Summen je Art und die einzelnen Behinderungen. Jede Zeile führt zu ihrem Bericht.
+- Es zählen nur freigegebene Berichte; Entwürfe, stornierte Berichte und entfernte Zeilen nicht. Personenstunden sind Dauer × Personen; Personen selbst werden nicht über Zeilen summiert.
+- Zeilen und Summen kommen aus einer einzigen SQL-Anweisung über dieselbe Menge. Die Datenbank rechnet, nicht die Oberfläche.
+- Sichtbarkeit wie bei den Berichten über RLS. Mitarbeiter sehen nur eigene Berichte; die Seite weist darauf hin, dass ihre Summen nur diese enthalten.
+- Grenzen: keine Seiten, bei sehr großen Zeiträumen wird die Antwort entsprechend lang. Das Diagramm zeigt nur Ausfallstunden, Personenstunden stehen in der Tabelle. Kein Export und kein PDF. Stornierte Berichte gibt es noch nicht (F-11), die Bedingung ist aber schon wirksam und getestet. Die Darstellung bei 360 px ist nur über den Aufbau abgesichert (Balken skalieren mit der Breite, Zeilen gestapelt), nicht im Browser gemessen.
 
 ## Anmeldung und Sitzung
 
