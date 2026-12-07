@@ -115,13 +115,13 @@ describe('Ergebnis', () => {
     const html = renderToString(<Ergebnis auswertung={auswertung} />);
     const t = text(html);
     for (const teil of [
-      'Behinderungen 4',
-      'Ausfallstunden 13,25 h',
-      'Personenstunden (Dauer × Personen) 65,5 h',
+      'Behinderungen: 4',
+      'Ausfallstunden: 13,25 h',
+      'Personenstunden (Dauer × Personen): 65,5 h',
       'Wetter 3 7 15,5',
-      '15.10.2026 · Sonstiges',
+      'Do., 15.10.2026 · Sonstiges',
       'Baustelle: P-2 Baustelle Zwei (archiviert)',
-      'Dauer 6,25 h × 8 Personen = 50 Personenstunden',
+      'Dauer: 6,25 h × 8 Personen = 50 Personenstunden',
       'Beschreibung: Kampfmittelverdacht',
     ]) {
       expect(t).toContain(teil);
