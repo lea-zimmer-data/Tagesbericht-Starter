@@ -330,17 +330,61 @@ export function mitAenderung<A extends ZeilenArt>(
 
 // --- Aufrufe ---
 
+/** Meldung des Backends zu einem Feld, z. B. pfad „stunden.1.taetigkeit“. */
+export interface Feldfehler {
+  pfad: string;
+  meldung: string;
+}
+
 export type Ergebnis<T> =
-  { ok: true; daten: T } | { ok: false; status: number; fehler: string };
+  | { ok: true; daten: T }
+  | { ok: false; status: number; fehler: string; felder?: Feldfehler[] };
 
 const ZEITLIMIT_MS = 20_000;
 
-/** Wirft nie: Fehler kommen als Ergebnis, das Formular bleibt stehen (NF-5). */
+const EINGABEN = ' Ihre Eingaben sind noch da.';
+
+/**
+ * Ein verständlicher Satz je Störung statt eines technischen Fehlers (F-17).
+ * Mit Eingaben: Der Satz sagt, dass nichts verloren ist (NF-5).
+ */
+export function stoerungsText(
+  fall: 'verbindung' | 'server' | 'sitzung' | 'berechtigung' | 'intern',
+  mitEingaben: boolean,
+): string {
+  const e = mitEingaben ? EINGABEN : '';
+  switch (fall) {
+    case 'verbindung':
+      return `Keine Verbindung zum Server.${e} Bitte prüfen Sie die Verbindung und versuchen Sie es erneut.`;
+    case 'server':
+      return `Der Server ist gerade nicht erreichbar.${e} Bitte versuchen Sie es in einigen Minuten erneut.`;
+    case 'sitzung':
+      return `Ihre Anmeldung ist abgelaufen.${e} Bitte melden Sie sich ${
+        mitEingaben
+          ? 'in einem neuen Tab an und versuchen Sie es hier'
+          : 'neu an und versuchen Sie es'
+      } erneut.`;
+    case 'berechtigung':
+      return 'Dafür fehlt Ihnen die Berechtigung. Nur wer den Bericht erfasst hat, kann ihn bearbeiten und freigeben.';
+    case 'intern':
+      return `Im Server ist ein Fehler aufgetreten.${e} Bitte versuchen Sie es erneut.`;
+  }
+}
+
+export const NICHT_GEFUNDEN = 'Dieser Bericht wurde nicht gefunden.';
+
+/**
+ * Wirft nie: Fehler kommen als Ergebnis, das Formular bleibt stehen (NF-5).
+ * mitEingaben: Aufrufe, die Eingaben senden (Speichern, Freigeben).
+ */
 async function aufruf<T>(
   url: string,
   init: RequestInit,
   fetchFn: typeof fetch,
+  mitEingaben = false,
 ): Promise<Ergebnis<T>> {
+  const fehler = (status: number, text: string) =>
+    ({ ok: false, status, fehler: text }) as const;
   let res: Response;
   try {
     res = await fetchFn(url, {
@@ -349,42 +393,35 @@ async function aufruf<T>(
     });
     if (res.ok) return { ok: true, daten: (await res.json()) as T };
   } catch {
-    return {
-      ok: false,
-      status: 0,
-      fehler:
-        'Keine Verbindung. Die Eingaben sind noch da, bitte erneut senden',
-    };
+    return fehler(0, stoerungsText('verbindung', mitEingaben));
   }
   if (res.status === 401) {
-    return {
-      ok: false,
-      status: 401,
-      fehler:
-        'Sitzung abgelaufen. Bitte in einem neuen Tab anmelden und hier erneut versuchen',
-    };
+    return fehler(401, stoerungsText('sitzung', mitEingaben));
   }
+  if (res.status === 403) {
+    return fehler(403, stoerungsText('berechtigung', mitEingaben));
+  }
+  if (res.status === 404) return fehler(404, NICHT_GEFUNDEN);
   // Ohne Backend antwortet der Proxy selbst, ohne Text für den Nutzer.
   if (res.status >= 502 && res.status <= 504) {
-    return {
-      ok: false,
-      status: res.status,
-      fehler:
-        'Server nicht erreichbar. Die Eingaben sind noch da, bitte später erneut senden',
-    };
+    return fehler(res.status, stoerungsText('server', mitEingaben));
+  }
+  if (res.status >= 500) {
+    return fehler(res.status, stoerungsText('intern', mitEingaben));
   }
   const body = (await res.json().catch(() => ({}))) as {
     fehler?: string;
-    felder?: { meldung: string }[];
+    felder?: Feldfehler[];
   };
-  const felder = body.felder?.map((f) => f.meldung) ?? [];
+  const felder = body.felder ?? [];
   return {
-    ok: false,
-    status: res.status,
-    fehler: felder.length
-      ? [...new Set(felder)].join('\n')
-      : (body.fehler ??
-        'Fehler im Server. Die Eingaben sind noch da, bitte erneut versuchen'),
+    ...fehler(
+      res.status,
+      felder.length
+        ? [...new Set(felder.map((f) => f.meldung))].join('\n')
+        : (body.fehler ?? stoerungsText('intern', mitEingaben)),
+    ),
+    ...(felder.length ? { felder } : {}),
   };
 }
 
@@ -410,6 +447,7 @@ export function speichere(f: Formular, fetchFn: typeof fetch = fetch) {
       body: JSON.stringify(alsBody(f)),
     },
     fetchFn,
+    true,
   );
 }
 
@@ -429,6 +467,7 @@ export async function speichereUndGibFrei(
     `/api/berichte/${encodeURIComponent(f.id)}/freigabe`,
     { method: 'POST' },
     fetchFn,
+    true,
   );
   return {
     ergebnis: frei.ok
