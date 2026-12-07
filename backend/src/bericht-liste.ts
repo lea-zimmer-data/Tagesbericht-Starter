@@ -2,8 +2,13 @@
 // allein die RLS: Mitarbeiter eigene, Bauleitung alle der Organisation.
 import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { darstellbaresDatum } from './bericht-eingabe.js';
 import type { Tx } from './db.js';
+import {
+  filterDatum as datum,
+  filterId as id,
+  zeitraum,
+  zeitraumGeordnet,
+} from './filter-bausteine.js';
 import {
   benutzer,
   berichtStatus,
@@ -15,20 +20,13 @@ import {
 
 export const SEITE = 25;
 
-const id = (meldung: string) =>
-  z.uuid({ error: meldung }).transform((v) => v.toLowerCase());
-
-const datum = (meldung: string) =>
-  z.iso.date({ error: meldung }).refine(darstellbaresDatum, meldung);
-
 const SEITENSCHLUESSEL = 'Seite ist ungültig';
 
 /** Doppelte Parameter kommen als Liste an und scheitern hier. */
 export const listenFilter = z
   .object({
     projektId: id('Projekt ist ungültig').optional(),
-    von: datum('Von: Datum ist ungültig').optional(),
-    bis: datum('Bis: Datum ist ungültig').optional(),
+    ...zeitraum,
     mitarbeiterId: id('Mitarbeiter ist ungültig').optional(),
     status: z
       .enum(berichtStatus.enumValues, { error: 'Status ist ungültig' })
@@ -49,10 +47,7 @@ export const listenFilter = z
       })
       .optional(),
   })
-  .refine((f) => !f.von || !f.bis || f.von <= f.bis, {
-    path: ['bis'],
-    message: 'Bis darf nicht vor Von liegen',
-  });
+  .refine(...zeitraumGeordnet);
 
 export type ListenFilter = z.output<typeof listenFilter>;
 
