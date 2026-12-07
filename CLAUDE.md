@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 ## Projekt
-Mandantenfähiger digitaler Tagesbericht für Baustellen (Machbarkeitsnachweis, kein Produkt). Es werden ausschließlich erfundene Demo-Daten verwendet, keine Echtdaten.
+Mandantenfähiger digitaler Tagesbericht für Baustellen (Machbarkeitsnachweis und Referenzdemo, kein fertiges Produkt). Es werden ausschließlich erfundene Demo-Daten verwendet, keine Echtdaten.
 
 ## Stack
 - TypeScript überall
