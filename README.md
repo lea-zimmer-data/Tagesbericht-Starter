@@ -1,10 +1,33 @@
 # Tagesbericht-Starter
 
-Machbarkeitsnachweis für einen mandantenfähigen digitalen Tagesbericht auf Baustellen. Es ist kein Produkt. Verwendet werden ausschließlich erfundene Demo-Daten, keine Echtdaten.
+Machbarkeitsnachweis und Referenzdemo für einen digitalen Tagesbericht auf Baustellen, kein fertiges Produkt. Die Demo zeigt einen Ablauf von der Eingabe auf der Baustelle bis zur Auswertung: Tagesbericht mit Berechtigungen und Behinderungsübersicht, getrennt nach Firmen. Verwendet werden ausschließlich erfundene Demo-Daten, keine Echtdaten.
 
 Stack: TypeScript, React (Vite), Fastify, Drizzle, PostgreSQL 16 mit pgvector, Vitest.
 
-Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02), dazu Tagesberichte samt Behinderungen erfassen und freigeben (F-05 ohne Offline, F-16 Erfassung) sowie eine Berichtsübersicht mit Filtern (F-09) und eine Behinderungsübersicht (F-16). Das Backend bietet `GET /health` mit Datenbankprüfung sowie Anmeldung, Abmeldung, Sitzung und Einladungen unter `/api`. Alle Tabellen sind per Row-Level-Security nach Organisation getrennt. `npm run seed` legt zwei Demo-Organisationen mit Benutzern und Stammdaten an. Nach der Anmeldung zeigt der Kopf Organisation, Name und Rolle, darunter die Hauptwege Berichte, Neuer Bericht, Behinderungen und Abmelden. Die Bauleitung kann unter den Berichten Nutzer einladen. Der Datenbankstatus erscheint nur bei einer Störung.
+## Was die Demo kann
+
+- **Tagesbericht erfassen** (F-05): Baustelle, Datum, Wetter, Stunden je Person, Geräte, Material, Vorkommnisse, Bemerkung und Behinderungen; für das Smartphone gedacht. Eingaben bleiben bei Fehlern erhalten, Meldungen stehen am Feld.
+- **Freigeben**: Danach ist der Bericht eingefroren. Die Datenbank lehnt jede Änderung ab, nicht nur die Oberfläche.
+- **Berichtsliste mit Filtern** (F-09): Baustelle, Zeitraum, Mitarbeiter, Status; je Eintrag Stundensumme und Zahl der Behinderungen.
+- **Behinderungsübersicht** (F-16): Summen je Art, Diagramm der Ausfallstunden, jede Zeile führt zum Originalbericht. Es zählen nur freigegebene Berichte; die Summen rechnet die Datenbank.
+- **Rollen und Firmen getrennt** (R-3.1, R-4): Mitarbeiter sehen nur eigene Berichte, die Bauleitung alle ihrer Firma, keine Firma sieht Daten einer anderen. Erzwungen in der Datenbank (Row Level Security) und je Route automatisch getestet.
+- **Anmeldung und Einladungen** (F-01, F-02): Demo-Konten per Skript, Einladungen durch die Bauleitung.
+
+## Demo in 5 Minuten
+
+Ablauf mit Klickschritten: [docs/demo.md](docs/demo.md). Wie weit die Anforderungen erfüllt sind, mit Belegen: [docs/abnahme.md](docs/abnahme.md).
+
+## Bekannte Grenzen
+
+- Kein Bildschirm zur Pflege von Projekten (F-03) und Stammdaten (F-04); beides kommt aus `npm run seed`.
+- Kein Stornieren und Korrigieren freigegebener Berichte (F-11).
+- Keine Zuordnung von Mitarbeitern zu Projekten: Mitarbeiter sehen alle Baustellen ihrer Firma.
+- Kein PDF, kein Export, keine Fotos und keine Unterschrift.
+- Hash-Kette und Integritätsprüfung zurückgestellt (F-12, R-5.2, R-5.3). Zugesagt ist nur: nach der Freigabe in der Anwendung nicht mehr änderbar.
+- Keine Rollen-Policy auf `benutzer` (bekannte Lücke zu R-3.1): Dort trennt die Datenbank nur nach Firma, nicht nach Rolle.
+- KI-Suche (F-15) noch nicht gebaut. Offline-Betrieb (AP-G) optional und nicht gebaut.
+
+Weitere Einzelheiten stehen unten bei den jeweiligen Abschnitten.
 
 ## Voraussetzungen
 
@@ -13,24 +36,24 @@ Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02)
 
 ## Start in wenigen Schritten
 
-1. Repository in einem Codespace öffnen (oder lokal im Devcontainer). Beim Erstellen läuft `scripts/setup-dev.sh`: Es installiert gitleaks, aktiviert den Pre-Commit-Hook, führt `npm ci` aus und richtet, falls `.env` vorhanden ist, Datenbankrollen und Migrationen ein.
+1. Repository in einem Codespace öffnen (oder lokal im Devcontainer). Beim Erstellen läuft `scripts/setup-dev.sh`: Es installiert gitleaks, aktiviert den Pre-Commit-Hook und führt `npm ci` aus. Ohne `.env` meldet es „HINWEIS: .env fehlt“; das ist beim ersten Start so gewollt.
 2. Vorlage kopieren und Platzhalter ersetzen:
    ```bash
    cp .env.example .env
    ```
-   Drei Passwörter frei wählen (sie gelten nur für die lokale Demo-Datenbank): Admin (`POSTGRES_USER`, `POSTGRES_PASSWORD`, gleich in `DATABASE_ADMIN_URL`), Migrationsrolle (`DATABASE_MIGRATION_URL`) und Anwendungsrolle (`DATABASE_URL`). Die Rollennamen `tagesbericht_migration` und `tagesbericht_app` bleiben unverändert. Dazu einen `SESSION_KEY` erzeugen (Befehl steht in `.env.example`).
-3. Die Datenbank liest `POSTGRES_*` beim ersten Anlegen. Legst du `.env` erst nach dem Start des Devcontainers an, führe „Rebuild Container“ aus.
-4. Rollen einrichten und Migrationen ausführen (beides wiederholbar):
+   Drei Passwörter frei wählen (sie gelten nur für die lokale Demo-Datenbank): Admin (`POSTGRES_USER`, `POSTGRES_PASSWORD`, gleich in `DATABASE_ADMIN_URL`), Migrationsrolle (`DATABASE_MIGRATION_URL`) und Anwendungsrolle (`DATABASE_URL`). Die Rollennamen `tagesbericht_migration` und `tagesbericht_app` bleiben unverändert. Dazu einen `SESSION_KEY` erzeugen (Befehl steht in `.env.example`). Für die Demo empfiehlt sich `DEMO_PASSWORT` (mindestens 12 Zeichen), dann gilt ein Passwort für alle Demo-Konten.
+3. Die Datenbank übernimmt `POSTGRES_*` nur beim allerersten Anlegen. Weil `.env` erst nach dem Start entsteht, jetzt einmal „Rebuild Container“ ausführen (Befehlspalette: „Codespaces: Rebuild Container“). Danach richtet `setup-dev.sh` Rollen und Migrationen selbst ein.
+4. Rollen einrichten und Migrationen ausführen (beides wiederholbar, nach dem Rebuild schon erledigt):
    ```bash
    npm run db:rollen -w backend
    npm run db:migrate -w backend
    ```
-5. Demo-Daten anlegen (wiederholbar; je Organisation auch Auftraggeber, drei Baustellen, Mitarbeiter und Geräte):
+5. Demo-Daten anlegen (wiederholbar; je Organisation Auftraggeber, drei Baustellen, Mitarbeiter und Geräte):
    ```bash
    npm run seed
    ```
    Das Skript gibt E-Mail-Adressen und Passwörter der Demo-Benutzer einmal auf der Konsole aus. Ist `DEMO_PASSWORT` gesetzt, gilt dieses Passwort für alle, sonst erzeugt jeder Lauf neue Zufallspasswörter.
-   Danach bei Bedarf 300 erfundene Berichte (September bis November 2026, sechs Baustellen, teils mit Behinderungen):
+   Danach 300 erfundene Berichte (September bis November 2026, sechs Baustellen, teils mit Behinderungen):
    ```bash
    npm run seed:berichte
    ```
@@ -39,21 +62,21 @@ Aktueller Stand: Mandanten-Grundlage mit Anmeldung (F-01) und Einladungen (F-02)
    ```bash
    npm run dev
    ```
-7. Frontend im Browser öffnen (Vite, Port siehe Terminalausgabe, meist 5173). Es sollte „Datenbank erreichbar“ und die Anmeldeseite anzeigen. Mit einem Demo-Konto anmelden. Das Backend antwortet unter `http://localhost:3000/health`, Vite leitet `/health` und `/api` dorthin weiter.
+7. Im Codespace den Reiter „Ports“ öffnen und bei Port 5173 auf das Weltkugel-Symbol klicken; lokal `http://localhost:5173`. Es erscheint die Anmeldeseite. Mit einem Demo-Konto anmelden. Das Backend antwortet unter `http://localhost:3000/health`, Vite leitet `/health` und `/api` dorthin weiter. Die Adresse `*.app.github.dev` ist in `frontend/vite.config.ts` freigegeben; ohne das antwortet Vite mit „Blocked request“.
 
 Ohne Codespaces (Devcontainer lokal, aber ohne automatisches Setup): einmal `bash scripts/setup-dev.sh` ausführen.
 
 ## Projektstruktur
 
-| Pfad                                   | Inhalt                                                 |
-| -------------------------------------- | ------------------------------------------------------ |
-| `backend/`                             | Fastify-Server, Drizzle-Schema, SQL-Migrationen, Tests |
-| `frontend/`                            | React-Startseite mit Vite                              |
-| `docs/`                                | Anforderung und Entwicklungstagebuch                   |
-| `.githooks/`                           | Pre-Commit-Hook                                        |
-| `scripts/`                             | Einrichtung (`setup-dev.sh`) und gitleaks-Installation |
-| `.github/`                             | CI-Workflow und Dependabot-Konfiguration               |
-| `.devcontainer/`, `docker-compose.yml` | Entwicklungsumgebung mit PostgreSQL                    |
+| Pfad                                   | Inhalt                                                                        |
+| -------------------------------------- | ----------------------------------------------------------------------------- |
+| `backend/`                             | Fastify-Server, Drizzle-Schema, SQL-Migrationen, Tests                        |
+| `frontend/`                            | React-Oberfläche mit Vite                                                     |
+| `docs/`                                | Anforderung, Demo-Ablauf, Abnahme gegen die Anforderung, Entwicklungstagebuch |
+| `.githooks/`                           | Pre-Commit-Hook                                                               |
+| `scripts/`                             | Einrichtung (`setup-dev.sh`) und gitleaks-Installation                        |
+| `.github/`                             | CI-Workflow und Dependabot-Konfiguration                                      |
+| `.devcontainer/`, `docker-compose.yml` | Entwicklungsumgebung mit PostgreSQL                                           |
 
 ## Mandantentrennung
 
@@ -112,7 +135,7 @@ Tabellen nach `docs/Anforderung.md`, Abschnitt 5 (Migrationen 0007 bis 0009). Di
 - Kein `DELETE` für die Anwendung. `id`, `org_id`, `tagesbericht_id`, `erfasst_von`, `erstellt_am` und `freigegeben_am` kann sie nicht ändern, `audit_eintrag` nur lesen und anfügen.
 - IDs sind UUIDv7 und dürfen vom Client kommen; andere Versionen lehnt die Datenbank ab.
 
-Grenzen:
+Weitere Grenzen (Einzelheiten zu den bekannten Grenzen oben):
 
 - Keine Zuordnung von Mitarbeitern zu Projekten (zurückgestellt): Mitarbeiter sehen alle Projekte ihrer Organisation, nicht nur zugewiesene.
 - Keine Verknüpfung von `mitarbeiter` (Stammdaten) mit `benutzer` (Konto) (zurückgestellt): „Eigener Bericht“ heißt, der angemeldete Benutzer hat ihn erfasst (`erfasst_von`).
